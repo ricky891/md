@@ -16,6 +16,9 @@ use regex::Regex;
 
 static TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<(/?)([a-z][a-z0-9]*)\b[^>]*?(/?)>|<!--.*?-->").unwrap());
+static ATTR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)\b([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#).unwrap()
+});
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)^\s*<h([1-6])\b[^>]*>(.*?)</h[1-6]>\s*$").unwrap());
 
@@ -31,7 +34,7 @@ pub(crate) fn simplify(src: &str) -> Cow<'_, str> {
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for (event, range) in Parser::new_ext(src, options).into_offset_iter() {
         match event {
-            Event::InlineHtml(tag) => edits.push((range, inline_tag(&tag).to_owned())),
+            Event::InlineHtml(tag) => edits.push((range, inline_tag(&tag).into_owned())),
             Event::Html(block) => edits.push((range, html_block(&block))),
             _ => {}
         }
@@ -53,13 +56,14 @@ pub(crate) fn simplify(src: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Markdown for a single inline tag such as `<kbd>` or `</em>`.
-fn inline_tag(tag: &str) -> &'static str {
+/// Markdown for a single inline tag such as `<kbd>`, `</em>` or `<img>`.
+fn inline_tag(tag: &str) -> Cow<'static, str> {
     let Some(caps) = TAG.captures(tag) else {
-        return "";
+        return Cow::Borrowed("");
     };
     let name = caps.get(2).map_or("", |m| m.as_str()).to_ascii_lowercase();
-    match name.as_str() {
+    Cow::Borrowed(match name.as_str() {
+        "img" => return Cow::Owned(image(tag)),
         "kbd" | "code" | "samp" => "`",
         "b" | "strong" => "**",
         "i" | "em" => "*",
@@ -67,6 +71,25 @@ fn inline_tag(tag: &str) -> &'static str {
         // Two trailing spaces + newline is a hard line break.
         "br" => "  \n",
         _ => "",
+    })
+}
+
+/// `<img src="x" alt="y">` → `![y](x)`.
+fn image(tag: &str) -> String {
+    let attr = |name: &str| {
+        ATTR.captures_iter(tag)
+            .find(|c| c[1].eq_ignore_ascii_case(name))
+            .and_then(|c| c.get(2).or_else(|| c.get(3)).or_else(|| c.get(4)))
+            .map(|m| m.as_str().to_owned())
+    };
+    match attr("src") {
+        // Spaces would end the link destination; angle brackets allow them.
+        Some(src) => format!(
+            "![{}](<{}>)",
+            attr("alt").unwrap_or_default().replace(['[', ']'], ""),
+            src
+        ),
+        None => String::new(),
     }
 }
 
@@ -89,7 +112,7 @@ fn html_block(block: &str) -> String {
                     "br" => "  \n".to_owned(),
                     // Block-level breaks become paragraph breaks.
                     "p" | "div" | "details" | "summary" | "li" | "tr" => "\n".to_owned(),
-                    _ => inline_tag(&c[0]).to_owned(),
+                    _ => inline_tag(&c[0]).into_owned(),
                 }
             });
             let trimmed = text.trim();
@@ -107,7 +130,7 @@ fn html_block(block: &str) -> String {
 }
 
 fn strip_tags(s: &str) -> String {
-    TAG.replace_all(s, |c: &regex::Captures<'_>| inline_tag(&c[0]).to_owned())
+    TAG.replace_all(s, |c: &regex::Captures<'_>| inline_tag(&c[0]).into_owned())
         .into_owned()
 }
 
@@ -145,6 +168,19 @@ mod tests {
         assert!(out.contains("A viewer."), "{out}");
         assert!(!out.contains('<'), "{out}");
         assert!(out.ends_with("After"));
+    }
+
+    #[test]
+    fn images_become_markdown_images() {
+        assert_eq!(
+            simplify(r#"<img src="a b.png" alt="Logo" width="96">"#).trim(),
+            "![Logo](<a b.png>)"
+        );
+        let picture =
+            "<picture>\n  <source srcset=\"dark.png\">\n  <img src='light.png'>\n</picture>\n";
+        let out = simplify(picture);
+        assert!(out.contains("![](<light.png>)"), "{out}");
+        assert!(!out.contains("dark.png"), "{out}");
     }
 
     #[test]

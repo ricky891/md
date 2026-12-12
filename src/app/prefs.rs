@@ -12,6 +12,10 @@ pub(crate) const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.5..=3.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent on/off settings, not a state machine"
+)]
 pub(crate) struct Prefs {
     pub(crate) theme: ThemePreference,
     pub(crate) zoom: f32,
@@ -20,8 +24,23 @@ pub(crate) struct Prefs {
     /// Continue lists on Enter and indent list items with Tab.
     pub(crate) smart_lists: bool,
     pub(crate) show_format_bar: bool,
+    /// Save edits automatically shortly after typing stops.
+    pub(crate) auto_save: bool,
+    /// Reopen the last session's documents when started without arguments.
+    pub(crate) restore_session: bool,
+    pub(crate) sidebar_open: bool,
     /// Recently opened files, most recent first.
     pub(crate) recent: Vec<PathBuf>,
+    /// Documents and folder open when the app last quit.
+    pub(crate) session: Session,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Session {
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) active: usize,
+    pub(crate) folder: Option<PathBuf>,
 }
 
 impl Default for Prefs {
@@ -32,7 +51,11 @@ impl Default for Prefs {
             sync_scroll: true,
             smart_lists: true,
             show_format_bar: true,
+            auto_save: false,
+            restore_session: false,
+            sidebar_open: false,
             recent: Vec::new(),
+            session: Session::default(),
         }
     }
 }

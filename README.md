@@ -18,20 +18,26 @@
 ## Features
 
 - **View, Edit, or Split** — read rendered markdown, edit the source, or do both side by side with a live preview.
+- **Tabs and folders** — open several documents at once, or `md docs/` to browse a folder of markdown files in the sidebar.
+- **Outline** — a clickable table of contents for the current document in the sidebar.
+- **Images** — local PNG, JPEG, GIF, WebP and SVG images render in the preview, relative to the document. Paste an image from the clipboard into the editor and md saves it to `assets/` and inserts the link.
+- **Front matter** — YAML (`---`) and TOML (`+++`) metadata shows as a tidy table instead of stray text.
+- **Export and print** — save a standalone HTML page (light and dark styles included), or print / save as PDF through your browser.
+- **Auto-save and sessions** (optional) — save automatically shortly after you stop typing, and reopen last session's documents.
 - **Formatting toolbar** — one-click headings, bold, italic, strikethrough, code, links, images, lists, task lists, quotes, code blocks, tables, rules and footnotes. Buttons toggle, so pressing **B** on bold text un-bolds it.
 - **Smart lists** — Enter continues a list, quote or task list (numbering included); Enter on an empty item ends the list; Tab / Shift+Tab indent and outdent.
 - **Undo / redo** — document-level history; typing is grouped into natural steps and every toolbar action is its own step.
 - **Find & replace** — highlights every match in both the editor and the preview, with next/previous navigation, Replace and Replace All.
 - **Synced scrolling** — in Split view the preview follows the editor (and vice versa).
-- **Links that work** — web links open in your browser, links to other markdown files open in md, `#heading` links jump within the document.
+- **Links that work** — web links open in your browser, links to other markdown files open in a new tab, `#heading` links jump within the document (GitHub-style anchors).
 - **Light & dark themes** — follows the OS by default; switch in Settings or toggle with <kbd>Cmd/Ctrl</kbd>+<kbd>T</kbd>. Your choice is remembered.
-- **GitHub-flavored markdown** — tables, task lists, strikethrough, footnotes, and syntax-highlighted code blocks. Common inline HTML (`<kbd>`, `<b>`, `<br>`, `<h1>`…) is rendered as GitHub would instead of showing raw tags.
+- **GitHub-flavored markdown** — tables, task lists, strikethrough, footnotes, and syntax-highlighted code blocks. Common HTML (`<kbd>`, `<b>`, `<br>`, `<h1>`, `<img>`…) is rendered as GitHub would instead of showing raw tags.
 - **Live reload** — picks up changes made by other programs; if you also have unsaved edits, md asks which version to keep.
 - **Native feel on macOS** — real menu bar, appears in Finder's **Open With** menu, and recent files show up when you right-click the Dock icon.
 - **Zoom** — <kbd>Cmd/Ctrl</kbd> + <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>, remembered between launches.
 - **Accessible** — works with screen readers (VoiceOver, Narrator, Orca) via AccessKit.
 - **CLI first** — `md notes.md` opens a file, creating it on first save if it doesn't exist.
-- **Small** — a single ~8 MB binary with no runtime dependencies and no web view.
+- **Small** — a single ~10 MB binary with no runtime dependencies and no web view.
 
 | Viewer (light) | Find (dark) |
 |---|---|
@@ -41,6 +47,8 @@
 |---|---|
 | ![Edit mode with the formatting toolbar](docs/edit-light.png) | ![View mode, dark theme](docs/view-dark.png) |
 
+![Folder mode: a handbook folder with the file sidebar, front matter and a local image](docs/folder-dark.png)
+
 ## Command line
 
 ![md CLI demo](docs/cli.gif)
@@ -48,7 +56,8 @@
 ```sh
 md README.md     # open a file
 md notes.md      # new file — created when you first save
-md               # start with an empty document
+md docs/         # browse a folder of markdown files
+md               # start with an empty document (or your last session)
 ```
 
 ## Install
@@ -104,10 +113,14 @@ Then use `build.sh`:
 |---|---|
 | <kbd>Cmd</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | View / Edit / Split mode |
 | <kbd>Cmd</kbd>+<kbd>E</kbd> | Cycle modes |
-| <kbd>Cmd</kbd>+<kbd>N</kbd> | New document |
-| <kbd>Cmd</kbd>+<kbd>O</kbd> | Open… |
+| <kbd>Cmd</kbd>+<kbd>N</kbd> | New tab |
+| <kbd>Cmd</kbd>+<kbd>O</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>O</kbd> | Open file / folder… |
 | <kbd>Cmd</kbd>+<kbd>S</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>S</kbd> | Save / Save As… |
-| <kbd>Cmd</kbd>+<kbd>W</kbd> | Close |
+| <kbd>Cmd</kbd>+<kbd>W</kbd> | Close tab |
+| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>]</kbd> | Next tab (add <kbd>Shift</kbd> / use <kbd>[</kbd> for previous) |
+| <kbd>Cmd</kbd>+<kbd>\</kbd> | Toggle sidebar (outline and files) |
+| <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>E</kbd> | Export as HTML |
+| <kbd>Cmd</kbd>+<kbd>P</kbd> | Print (opens a print-ready page in your browser) |
 | <kbd>Cmd</kbd>+<kbd>Z</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>Z</kbd> | Undo / Redo |
 | <kbd>Cmd</kbd>+<kbd>F</kbd> | Find |
 | <kbd>Alt</kbd>+<kbd>Cmd</kbd>+<kbd>F</kbd> | Find and replace |
@@ -120,9 +133,9 @@ Then use `build.sh`:
 | <kbd>Cmd</kbd>+<kbd>T</kbd> | Toggle light/dark |
 | <kbd>Cmd</kbd>+<kbd>,</kbd> | Settings |
 
-You can also drag a file onto the window to open it. In the unsaved-changes dialog, <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels and <kbd>Cmd</kbd>+<kbd>D</kbd> discards.
+You can also drag files or folders onto the window to open them, and paste images straight into the editor. In the unsaved-changes dialog, <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels and <kbd>Cmd</kbd>+<kbd>D</kbd> discards.
 
-Settings (<kbd>Cmd</kbd>+<kbd>,</kbd>) cover the theme, zoom, the formatting toolbar, smart lists and synced scrolling.
+Settings (<kbd>Cmd</kbd>+<kbd>,</kbd>) cover the theme, zoom, the formatting toolbar, smart lists, synced scrolling, auto-save and reopening your last session.
 
 ## Development
 
@@ -137,7 +150,10 @@ Project layout:
 | Path | What |
 |---|---|
 | `src/main.rs` | CLI parsing, logging, startup |
-| `src/app/` | The egui app: state and commands (`mod.rs`), rendering (`ui.rs`), find & replace, preferences, key bindings, scroll sync, link routing |
+| `src/app/` | The egui app: tabs and commands (`mod.rs`), per-document state (`tab.rs`), rendering (`ui.rs`), find & replace, preferences, key bindings, scroll sync, link routing |
+| `src/preview.rs` | What the preview shows: front matter split, heading anchors and outline |
+| `src/export.rs` | Standalone HTML export and print pages |
+| `src/folder.rs` | Folder mode: the tree of markdown files |
 | `src/document.rs` | The open document: text with revision tracking, dirty state, atomic saves |
 | `src/history.rs` | Undo/redo with grouped typing and a memory budget |
 | `src/format.rs` | Formatting toolbar and smart-list editing (pure functions) |

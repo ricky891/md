@@ -28,15 +28,17 @@ fn help_explains_usage() {
     let out = md(&["--help"]);
     assert!(out.status.success());
     let help = stdout(&out);
-    assert!(help.contains("Usage: md [FILE]"), "{help}");
+    assert!(help.contains("Usage: md [PATH]"), "{help}");
+    assert!(help.contains("browse a folder"), "{help}");
     assert!(help.contains("created on first save"), "{help}");
 }
 
 #[test]
-fn unreadable_path_fails_cleanly() {
-    // A directory can't be opened as a document: expect a message, not a panic.
-    let dir = env!("CARGO_MANIFEST_DIR");
-    let out = md(&[dir]);
+fn unreadable_file_fails_cleanly() {
+    // Invalid UTF-8 can't be opened as a document: expect a message, not a panic.
+    let path = std::env::temp_dir().join(format!("md-cli-binary-{}.md", std::process::id()));
+    std::fs::write(&path, [0xff, 0xfe, 0x00, 0x80]).unwrap();
+    let out = md(&[path.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.starts_with("md: cannot open"), "{err}");

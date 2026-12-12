@@ -223,15 +223,19 @@ impl MenuBar {
         bar.addItem(&b.submenu("md", &app_menu));
 
         let file = b.menu("File");
-        file.addItem(&b.item("New", Command::New, "n", CMD));
+        file.addItem(&b.item("New Tab", Command::New, "n", CMD));
         file.addItem(&b.item("Open…", Command::Open, "o", CMD));
+        file.addItem(&b.item("Open Folder…", Command::OpenFolder, "o", CMD | SHIFT));
         let recent_menu = b.menu("Open Recent");
         file.addItem(&b.submenu("Open Recent", &recent_menu));
         file.addItem(&b.separator());
         file.addItem(&b.item("Save", Command::Save, "s", CMD));
         file.addItem(&b.item("Save As…", Command::SaveAs, "s", CMD | SHIFT));
         file.addItem(&b.separator());
-        file.addItem(&b.item("Close", Command::Close, "w", CMD));
+        file.addItem(&b.item("Export as HTML…", Command::ExportHtml, "e", CMD | SHIFT));
+        file.addItem(&b.item("Print…", Command::Print, "p", CMD));
+        file.addItem(&b.separator());
+        file.addItem(&b.item("Close Tab", Command::Close, "w", CMD));
         bar.addItem(&b.submenu("File", &file));
 
         let edit = b.menu("Edit");
@@ -271,6 +275,10 @@ impl MenuBar {
         }
         view.addItem(&b.item("Cycle Mode", Command::CycleMode, "e", CMD));
         view.addItem(&b.separator());
+        view.addItem(&b.item("Toggle Sidebar", Command::ToggleSidebar, "\\", CMD));
+        view.addItem(&b.item("Show Outline", Command::ShowOutline, "", NONE));
+        view.addItem(&b.item("Show Files", Command::ShowFiles, "", NONE));
+        view.addItem(&b.separator());
         let theme = b.menu("Theme");
         let theme_items: Vec<_> = [
             (ThemePreference::System, "System"),
@@ -292,6 +300,9 @@ impl MenuBar {
         bar.addItem(&b.submenu("View", &view));
 
         let window = b.menu("Window");
+        window.addItem(&b.item("Show Next Tab", Command::NextTab, "]", CMD | SHIFT));
+        window.addItem(&b.item("Show Previous Tab", Command::PrevTab, "[", CMD | SHIFT));
+        window.addItem(&b.separator());
         window.addItem(&b.system("Minimize", sel!(performMiniaturize:), "m", CMD));
         window.addItem(&b.system("Zoom", sel!(performZoom:), "", NONE));
         bar.addItem(&b.submenu("Window", &window));
