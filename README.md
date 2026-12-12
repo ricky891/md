@@ -1,0 +1,167 @@
+<p align="center">
+  <img src="assets/icon.svg" width="96" alt="md icon">
+</p>
+
+<h1 align="center">md</h1>
+
+<p align="center">
+  A lightweight markdown viewer &amp; editor, written entirely in Rust.
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/split-dark.png">
+    <img src="docs/split-light.png" alt="md in split mode: editor on the left, live preview on the right" width="900">
+  </picture>
+</p>
+
+## Features
+
+- **View, Edit, or Split** — read rendered markdown, edit the source, or do both side by side with a live preview.
+- **Formatting toolbar** — one-click headings, bold, italic, strikethrough, code, links, images, lists, task lists, quotes, code blocks, tables, rules and footnotes. Buttons toggle, so pressing **B** on bold text un-bolds it.
+- **Undo / redo** — document-level history; typing is grouped into natural steps and every toolbar action is its own step.
+- **Find** — highlights every match in both the editor and the preview, with next/previous navigation.
+- **Light & dark themes** — follows the OS by default; switch in Settings or toggle with <kbd>Cmd/Ctrl</kbd>+<kbd>T</kbd>. Your choice is remembered.
+- **GitHub-flavored markdown** — tables, task lists, strikethrough, footnotes, and syntax-highlighted code blocks.
+- **Live reload** — picks up changes made by other programs; if you also have unsaved edits, md asks which version to keep.
+- **Native feel on macOS** — real menu bar, appears in Finder's **Open With** menu, and recent files show up when you right-click the Dock icon.
+- **CLI first** — `md notes.md` opens a file, creating it on first save if it doesn't exist.
+- **Small** — a single ~8 MB binary with no runtime dependencies and no web view.
+
+| Viewer (light) | Find (dark) |
+|---|---|
+| ![View mode, light theme](docs/view-light.png) | ![Find highlighting matches in split mode, dark theme](docs/find-dark.png) |
+
+| Editor with formatting toolbar | Viewer (dark) |
+|---|---|
+| ![Edit mode with the formatting toolbar](docs/edit-light.png) | ![View mode, dark theme](docs/view-dark.png) |
+
+## Command line
+
+![md CLI demo](docs/cli.gif)
+
+```sh
+md README.md     # open a file
+md notes.md      # new file — created when you first save
+md               # start with an empty document
+```
+
+## Install
+
+### Download
+
+Grab the archive for your platform from the [Releases](../../releases) page:
+
+| Platform | Archive |
+|---|---|
+| macOS (Apple Silicon) | `md-<version>-aarch64-apple-darwin.tar.gz` |
+| macOS (Intel) | `md-<version>-x86_64-apple-darwin.tar.gz` |
+| Linux (x86_64) | `md-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+
+**macOS:** drag `md.app` into `/Applications`. The app is ad-hoc signed rather than notarized, so the first time either right-click it and choose **Open**, or run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/md.app
+```
+
+To use it from the terminal as well:
+
+```sh
+ln -s /Applications/md.app/Contents/MacOS/md /usr/local/bin/md
+```
+
+**Linux:** put `md` somewhere on your `PATH`. To get md in your file manager's **Open With** menu, copy `md.desktop` to `~/.local/share/applications/` and `md.png` to `~/.local/share/icons/hicolor/256x256/apps/`.
+
+### Build from source
+
+You need [Rust](https://rustup.rs). On Linux you also need a few system libraries:
+
+```sh
+# Debian/Ubuntu
+sudo apt install libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgl1-mesa-dev
+```
+
+Then use `build.sh`:
+
+```sh
+./build.sh             # release binary at target/release/md
+./build.sh --app       # macOS: also build target/release/md.app
+./build.sh --install   # build and install (see below)
+```
+
+`--install` puts `md.app` in `/Applications` and links `~/.local/bin/md` on macOS. On Linux it installs `~/.local/bin/md` along with the desktop entry and icon. Either way, md is then registered for **Open With** on markdown files.
+
+## Keyboard shortcuts
+
+<kbd>Cmd</kbd> on macOS, <kbd>Ctrl</kbd> elsewhere.
+
+| Shortcut | Action |
+|---|---|
+| <kbd>Cmd</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | View / Edit / Split mode |
+| <kbd>Cmd</kbd>+<kbd>E</kbd> | Cycle modes |
+| <kbd>Cmd</kbd>+<kbd>N</kbd> | New document |
+| <kbd>Cmd</kbd>+<kbd>O</kbd> | Open… |
+| <kbd>Cmd</kbd>+<kbd>S</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>S</kbd> | Save / Save As… |
+| <kbd>Cmd</kbd>+<kbd>Z</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>Z</kbd> | Undo / Redo |
+| <kbd>Cmd</kbd>+<kbd>F</kbd> | Find |
+| <kbd>Cmd</kbd>+<kbd>G</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>G</kbd> | Next / previous match |
+| <kbd>Cmd</kbd>+<kbd>B</kbd> / <kbd>I</kbd> | Bold / italic |
+| <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>X</kbd> | Strikethrough |
+| <kbd>Cmd</kbd>+<kbd>K</kbd> | Insert link |
+| <kbd>Cmd</kbd>+<kbd>T</kbd> | Toggle light/dark |
+| <kbd>Cmd</kbd>+<kbd>,</kbd> | Settings |
+
+You can also drag a file onto the window to open it.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
+cargo fmt
+```
+
+Project layout:
+
+| Path | What |
+|---|---|
+| `src/main.rs` | CLI parsing and app startup (on macOS it owns the event loop so Finder "Open With" events arrive) |
+| `src/app.rs` | UI: toolbar, editor, preview, find, settings, dialogs |
+| `src/format.rs` | Formatting toolbar actions (pure functions, unit-tested) |
+| `src/history.rs` | Undo/redo history |
+| `src/menu.rs` | Commands and the native macOS menu bar |
+| `src/document.rs` | File loading/saving and dirty tracking |
+| `src/watcher.rs` | Live reload when the file changes on disk |
+| `src/open_files.rs` | OS "open document" events and recent-documents list |
+| `packaging/` | macOS `Info.plist` and icon; Linux `.desktop` entry |
+
+### Regenerating the README media
+
+Screenshots are captured by the app itself (built with the `screenshot` feature), so they're reproducible:
+
+```sh
+cargo build --release --features screenshot
+MD_SCREENSHOT=docs/split-dark.png MD_THEME=dark MD_MODE=split \
+  ./target/release/md docs/demo.md
+```
+
+`MD_THEME` is `light`, `dark` or `system`, and `MD_MODE` is `view`, `edit` or `split`. With the `screenshot` feature, `MD_FIND=<text>` also opens the find bar with that query.
+
+The terminal demo is recorded with [VHS](https://github.com/charmbracelet/vhs):
+
+```sh
+./build.sh && vhs demo/cli.tape
+```
+
+### Releasing
+
+Push a version tag, and GitHub Actions builds every platform and attaches the archives (with SHA-256 checksums) to a new release:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+## License
+
+[MIT](LICENSE)

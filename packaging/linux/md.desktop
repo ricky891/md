@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=md
+GenericName=Markdown Editor
+Comment=Lightweight markdown viewer and editor
+Exec=md %f
+Icon=md
+Terminal=false
+Categories=Utility;TextEditor;Office;
+MimeType=text/markdown;text/x-markdown;
+Keywords=markdown;md;editor;viewer;
