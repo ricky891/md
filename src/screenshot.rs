@@ -3,22 +3,26 @@
 //! `MD_SCREENSHOT=out.png md file.md` renders a few frames, saves the window
 //! contents to `out.png`, and exits.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use eframe::egui::{self, ScreenshotCallback, ViewportCommand};
 
-/// Frames to render before capturing, so layout and highlighting settle.
+/// Frames and seconds to wait before capturing, so layout, highlighting and
+/// fade-in animations settle.
 const SETTLE_FRAMES: u32 = 10;
+const SETTLE_SECS: f64 = 1.0;
 
 pub fn tick(ctx: &egui::Context) {
     static FRAME: AtomicU32 = AtomicU32::new(0);
     let Ok(path) = std::env::var("MD_SCREENSHOT") else {
         return;
     };
+    static CAPTURED: AtomicBool = AtomicBool::new(false);
     let n = FRAME.fetch_add(1, Ordering::Relaxed);
-    if n < SETTLE_FRAMES {
+    let settled = n >= SETTLE_FRAMES && ctx.input(|i| i.time) >= SETTLE_SECS;
+    if !settled {
         ctx.request_repaint();
-    } else if n == SETTLE_FRAMES {
+    } else if !CAPTURED.swap(true, Ordering::Relaxed) {
         let ctx2 = ctx.clone();
         ctx.send_viewport_cmd(ViewportCommand::Screenshot(ScreenshotCallback::new(
             move |image| {
