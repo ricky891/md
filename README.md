@@ -21,6 +21,7 @@
 - **Tabs and folders** — open several documents at once, or `md docs/` to browse a folder of markdown files in the sidebar.
 - **Outline** — a clickable table of contents for the current document in the sidebar.
 - **Images** — local PNG, JPEG, GIF, WebP and SVG images render in the preview, relative to the document. Paste an image from the clipboard into the editor and md saves it to `assets/` and inserts the link.
+- **Mermaid diagrams** — flowcharts, sequence, class, state, ER, pie, Gantt, timeline, journey, mindmap, git graph, XY and quadrant charts render natively (no browser or Node.js), in light or dark to match the app, and live as you type. A diagram with a syntax error shows the error above its source. Exported HTML includes the diagrams as SVG.
 - **Front matter** — YAML (`---`) and TOML (`+++`) metadata shows as a tidy table instead of stray text.
 - **Export and print** — save a standalone HTML page (light and dark styles included), or print / save as PDF through your browser.
 - **Auto-save and sessions** (optional) — save automatically shortly after you stop typing, and reopen last session's documents.
@@ -37,7 +38,7 @@
 - **Zoom** — <kbd>Cmd/Ctrl</kbd> + <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>, remembered between launches.
 - **Accessible** — works with screen readers (VoiceOver, Narrator, Orca) via AccessKit.
 - **CLI first** — `md notes.md` opens a file, creating it on first save if it doesn't exist.
-- **Small** — a single ~10 MB binary with no runtime dependencies and no web view.
+- **Small** — a single ~14 MB binary with no runtime dependencies and no web view.
 
 | Viewer (light) | Find (dark) |
 |---|---|
@@ -46,6 +47,10 @@
 | Editor with formatting toolbar | Viewer (dark) |
 |---|---|
 | ![Edit mode with the formatting toolbar](docs/edit-light.png) | ![View mode, dark theme](docs/view-dark.png) |
+
+| Mermaid diagrams (light) | Mermaid diagrams (dark) |
+|---|---|
+| ![Mermaid flowchart, sequence and pie diagrams, light theme](docs/diagrams-light.png) | ![The same diagrams in the dark theme](docs/diagrams-dark.png) |
 
 ![Folder mode: a handbook folder with the file sidebar, front matter and a local image](docs/folder-dark.png)
 
@@ -151,7 +156,8 @@ Project layout:
 |---|---|
 | `src/main.rs` | CLI parsing, logging, startup |
 | `src/app/` | The egui app: tabs and commands (`mod.rs`), per-document state (`tab.rs`), rendering (`ui.rs`), find & replace, preferences, key bindings, scroll sync, link routing |
-| `src/preview.rs` | What the preview shows: front matter split, heading anchors and outline |
+| `src/preview.rs` | What the preview shows: front matter split, diagrams, heading anchors and outline |
+| `src/mermaid.rs` | Mermaid rendering: a `mermaid://` image loader backed by a background render thread, and inline SVG for export |
 | `src/export.rs` | Standalone HTML export and print pages |
 | `src/folder.rs` | Folder mode: the tree of markdown files |
 | `src/document.rs` | The open document: text with revision tracking, dirty state, atomic saves |
@@ -192,6 +198,10 @@ Push a version tag, and GitHub Actions builds every platform and attaches the ar
 git tag v0.1.0
 git push origin v0.1.0
 ```
+
+## Acknowledgements
+
+Mermaid diagrams are rendered by [mermaid-rs-renderer](https://github.com/1jehuang/mermaid-rs-renderer). The integration approach — preprocessing a few unsupported constructs and containing renderer panics — follows [mdr](https://github.com/CleverCloud/mdr) by Clever Cloud.
 
 ## License
 

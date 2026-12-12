@@ -77,6 +77,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0; }
 kbd { font: 11px ui-monospace, monospace; padding: 3px 5px; border: 1px solid var(--border);
   border-radius: 6px; background: var(--code-bg); }
 li input[type=checkbox] { margin-right: .4em; }
+.mermaid { margin: 16px 0; text-align: center; }
+.mermaid svg { max-width: 100%; height: auto; background: #fff; border-radius: 6px; }
 .footnote-definition { font-size: 90%; color: var(--muted); }
 @media print { :root { --fg: #000; --bg: #fff; } main { max-width: none; padding: 0; }
   a { color: inherit; } pre, blockquote, table, img { break-inside: avoid; } }
@@ -98,6 +100,18 @@ mod tests {
         assert!(page.contains("<kbd>K</kbd>"), "raw HTML is kept");
         assert!(!page.contains("title: x"), "front matter is dropped");
         assert!(!page.contains("window.print"));
+    }
+
+    #[test]
+    fn mermaid_is_inlined_as_svg() {
+        let page = to_html(
+            "```mermaid\nflowchart LR\n  A --> B\n```\n",
+            "t",
+            None,
+            false,
+        );
+        assert!(page.contains("<div class=\"mermaid\"><svg"), "{page}");
+        assert!(!page.contains("language-mermaid"));
     }
 
     #[test]

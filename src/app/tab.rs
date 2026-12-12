@@ -14,25 +14,36 @@ use crate::command::Mode;
 use crate::document::Document;
 use crate::format::{self, Fmt};
 use crate::history::{History, Snapshot};
+use crate::mermaid;
 use crate::preview::{self, Heading, Rendered};
 use crate::watcher::FileWatcher;
 
 /// Seconds of inactivity before an auto-save.
 const AUTO_SAVE_DELAY: f64 = 1.0;
 
-/// A value derived from the document text, recomputed only when the
-/// document's revision changes.
-#[derive(Debug, Default)]
-pub(super) struct Cached<T> {
-    revision: Option<u64>,
+/// A value derived from the document, recomputed only when its key (the
+/// document revision, plus anything else it depends on) changes.
+#[derive(Debug)]
+pub(super) struct Cached<K, T> {
+    key: Option<K>,
     value: T,
 }
 
-impl<T> Cached<T> {
-    fn get(&mut self, revision: u64, compute: impl FnOnce() -> T) -> &T {
-        if self.revision != Some(revision) {
+// Not derived: that would needlessly require `K: Default`.
+impl<K, T: Default> Default for Cached<K, T> {
+    fn default() -> Self {
+        Self {
+            key: None,
+            value: T::default(),
+        }
+    }
+}
+
+impl<K: PartialEq, T> Cached<K, T> {
+    fn get(&mut self, key: K, compute: impl FnOnce() -> T) -> &T {
+        if self.key.as_ref() != Some(&key) {
             self.value = compute();
-            self.revision = Some(revision);
+            self.key = Some(key);
         }
         &self.value
     }
@@ -50,10 +61,11 @@ pub(super) struct Tab {
     // Preview
     pub(super) md_cache: CommonMarkCache,
     pub(super) preview_id: egui::Id,
-    rendered: Cached<Rendered>,
-    /// `(query, revision)` the preview's search highlights were built for.
-    preview_search_for: Option<(String, u64)>,
-    word_count: Cached<usize>,
+    /// The preview, keyed by revision and diagram theme.
+    rendered: Cached<(u64, mermaid::Theme), Rendered>,
+    /// `(query, revision, theme)` the preview's search highlights were built for.
+    preview_search_for: Option<(String, u64, mermaid::Theme)>,
+    word_count: Cached<u64, usize>,
 
     // Editor
     /// Widget id of the editor (known after it is first shown).
@@ -201,11 +213,13 @@ impl Tab {
     // ----- derived data ----------------------------------------------------
 
     /// Bring derived data (search results, preview text) up to date.
-    pub(super) fn update_derived(&mut self) {
+    pub(super) fn update_derived(&mut self, theme: mermaid::Theme) {
         let revision = self.doc.revision();
         self.find.update(self.doc.text(), revision);
         let doc = &self.doc;
-        let rendered = self.rendered.get(revision, || preview::render(doc.text()));
+        let rendered = self
+            .rendered
+            .get((revision, theme), || preview::render(doc.text(), theme));
         let query = if self.find.open {
             self.find.query.as_str()
         } else {
@@ -214,12 +228,12 @@ impl Tab {
         let up_to_date = self
             .preview_search_for
             .as_ref()
-            .is_some_and(|(q, r)| q == query && *r == revision);
+            .is_some_and(|(q, r, t)| q == query && *r == revision && *t == theme);
         if !up_to_date {
             *self.md_cache.search_query_mut(&self.preview_id) = query.to_owned();
             self.md_cache
                 .update_search_matches(&self.preview_id, &rendered.text);
-            self.preview_search_for = Some((query.to_owned(), revision));
+            self.preview_search_for = Some((query.to_owned(), revision, theme));
         }
     }
 
