@@ -110,6 +110,7 @@ impl MdApp {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>, launch: LaunchOptions) -> Self {
         let ctx = &cc.egui_ctx;
         egui_extras::install_image_loaders(ctx);
+        crate::mermaid::install(ctx);
         let mut prefs = Prefs::load(cc.storage);
         if let Some(theme) = launch.theme {
             prefs.theme = theme;
@@ -590,7 +591,11 @@ impl eframe::App for MdApp {
         }
         self.handle_input(&ctx);
         self.advance_quit(&ctx);
-        self.tab_mut().update_derived();
+        let diagram_theme = match ctx.theme() {
+            Theme::Dark => crate::mermaid::Theme::Dark,
+            Theme::Light => crate::mermaid::Theme::Light,
+        };
+        self.tab_mut().update_derived(diagram_theme);
 
         let panes_before = self.tab().panes;
         self.show_panels(ui);

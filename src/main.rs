@@ -9,6 +9,7 @@ mod folder;
 mod format;
 mod history;
 mod html;
+mod mermaid;
 mod platform;
 mod preview;
 #[cfg(feature = "screenshot")]

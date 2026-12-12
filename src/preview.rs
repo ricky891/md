@@ -4,7 +4,8 @@
 //! 1. Split off YAML (`---`) or TOML (`+++`) front matter, shown separately
 //!    as a table.
 //! 2. Rewrite raw HTML into displayable markdown ([`crate::html`]).
-//! 3. Give every heading a GitHub-style anchor (`{#slug}`), so outline
+//! 3. Turn Mermaid diagrams into images ([`crate::mermaid`]).
+//! 4. Give every heading a GitHub-style anchor (`{#slug}`), so outline
 //!    clicks and `[link](#section)` jumps work, and collect the outline.
 
 use std::collections::HashMap;
@@ -47,12 +48,13 @@ pub(crate) struct Heading {
     pub(crate) source_offset: Option<usize>,
 }
 
-/// Build the preview for `src`.
-pub(crate) fn render(src: &str) -> Rendered {
+/// Build the preview for `src`, drawing Mermaid diagrams in `theme`.
+pub(crate) fn render(src: &str, theme: crate::mermaid::Theme) -> Rendered {
     let (front_matter, body_start) = split_front_matter(src);
     let body = &src[body_start..];
     let simplified = crate::html::simplify(body);
-    let (text, mut outline) = add_heading_anchors(&simplified);
+    let with_diagrams = crate::mermaid::rewrite_for_preview(&simplified, theme);
+    let (text, mut outline) = add_heading_anchors(&with_diagrams);
     map_to_source(&mut outline, body, body_start);
     Rendered {
         text,
@@ -64,7 +66,7 @@ pub(crate) fn render(src: &str) -> Rendered {
 /// `src` without front matter but with heading anchors, for HTML export
 /// (raw HTML is kept, since browsers render it).
 pub(crate) fn export_markdown(src: &str) -> String {
-    add_heading_anchors(body(src)).0
+    add_heading_anchors(&crate::mermaid::rewrite_for_export(body(src))).0
 }
 
 /// `src` without its front matter.
@@ -263,10 +265,12 @@ fn map_to_source(outline: &mut [Heading], body: &str, body_start: usize) {
 mod tests {
     use super::*;
 
+    const LIGHT: crate::mermaid::Theme = crate::mermaid::Theme::Light;
+
     #[test]
     fn yaml_front_matter_is_split_and_parsed() {
         let src = "---\ntitle: \"Hello\"\ntags:\n  - a\n  - b\ndraft: false\n---\n# Body\n";
-        let r = render(src);
+        let r = render(src, LIGHT);
         let fm = r.front_matter.unwrap();
         assert_eq!(
             fm.entries,
@@ -282,7 +286,7 @@ mod tests {
 
     #[test]
     fn toml_front_matter() {
-        let r = render("+++\ntitle = 'Hi'\n+++\ntext");
+        let r = render("+++\ntitle = 'Hi'\n+++\ntext", LIGHT);
         assert_eq!(
             r.front_matter.unwrap().entries,
             vec![("title".into(), "Hi".into())]
@@ -292,14 +296,17 @@ mod tests {
 
     #[test]
     fn a_leading_rule_is_not_front_matter() {
-        let r = render("---\n\nJust a rule above.\n");
+        let r = render("---\n\nJust a rule above.\n", LIGHT);
         assert!(r.front_matter.is_none());
         assert!(r.text.contains("Just a rule"));
     }
 
     #[test]
     fn headings_get_unique_github_slugs() {
-        let r = render("# Hello, World!\n\n## Intro\n\n## Intro\n\n### `code` here {#custom}\n");
+        let r = render(
+            "# Hello, World!\n\n## Intro\n\n## Intro\n\n### `code` here {#custom}\n",
+            LIGHT,
+        );
         let slugs: Vec<_> = r.outline.iter().map(|h| h.slug.as_str()).collect();
         assert_eq!(slugs, ["hello-world", "intro", "intro-1", "custom"]);
         assert!(
@@ -315,7 +322,7 @@ mod tests {
     #[test]
     fn outline_maps_to_source_offsets() {
         let src = "---\na: b\n---\n# One\ntext\n## Two\n";
-        let r = render(src);
+        let r = render(src, LIGHT);
         let offsets: Vec<_> = r.outline.iter().map(|h| h.source_offset).collect();
         assert_eq!(
             offsets,
@@ -327,8 +334,22 @@ mod tests {
     }
 
     #[test]
+    fn mermaid_blocks_become_diagrams() {
+        let r = render(
+            "# Flow\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+            LIGHT,
+        );
+        assert!(
+            r.text.contains("![Mermaid diagram](mermaid://"),
+            "{}",
+            r.text
+        );
+        assert_eq!(r.outline.len(), 1);
+    }
+
+    #[test]
     fn headings_in_code_blocks_are_ignored() {
-        let r = render("```\n# not a heading\n```\n# Real\n");
+        let r = render("```\n# not a heading\n```\n# Real\n", LIGHT);
         assert_eq!(r.outline.len(), 1);
         assert!(r.text.contains("# not a heading\n"), "code untouched");
     }
