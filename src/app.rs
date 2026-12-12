@@ -1,7 +1,7 @@
 //! The egui application: layout, commands, theme, find, file handling.
 
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{
     self, Color32, Key, KeyboardShortcut, Modifiers, RichText, TextStyle, Theme, ThemePreference,
@@ -12,11 +12,18 @@ use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use crate::document::Document;
 use crate::format::{self, Fmt};
 use crate::history::{History, Snapshot};
+use crate::html;
 use crate::menu::{Command, Mode};
 use crate::watcher::FileWatcher;
 
 const THEME_KEY: &str = "theme";
 const RECENT_KEY: &str = "recent";
+const ZOOM_KEY: &str = "zoom";
+const SYNC_SCROLL_KEY: &str = "sync_scroll";
+const SMART_LISTS_KEY: &str = "smart_lists";
+const FORMAT_BAR_KEY: &str = "format_bar";
+/// Average adult silent reading speed, for the status bar estimate.
+const WORDS_PER_MINUTE: usize = 230;
 const MAX_RECENT: usize = 10;
 const PREVIEW_MAX_WIDTH: f32 = 820.0;
 
@@ -25,6 +32,7 @@ const fn sc(mods: Modifiers, key: Key) -> KeyboardShortcut {
 }
 const CMD: Modifiers = Modifiers::COMMAND;
 const CMD_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+const CMD_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
 
 /// Keyboard shortcuts handled inside egui. On macOS the native menu bar
 /// claims these keys first and sends the same commands.
@@ -38,11 +46,17 @@ const SHORTCUTS: &[(KeyboardShortcut, Command)] = &[
     (sc(CMD, Key::S), Command::Save),
     (sc(CMD, Key::N), Command::New),
     (sc(CMD, Key::O), Command::Open),
+    (sc(CMD, Key::W), Command::Close),
     (sc(CMD, Key::Comma), Command::Settings),
+    (sc(CMD_ALT, Key::F), Command::Replace),
     (sc(CMD, Key::F), Command::Find),
     (sc(CMD_SHIFT, Key::G), Command::FindPrev),
     (sc(CMD, Key::G), Command::FindNext),
     (sc(CMD, Key::T), Command::ToggleTheme),
+    (sc(CMD, Key::Plus), Command::ZoomIn),
+    (sc(CMD, Key::Equals), Command::ZoomIn),
+    (sc(CMD, Key::Minus), Command::ZoomOut),
+    (sc(CMD, Key::Num0), Command::ZoomReset),
     (sc(CMD, Key::E), Command::CycleMode),
     (sc(CMD, Key::Num1), Command::SetMode(Mode::View)),
     (sc(CMD, Key::Num2), Command::SetMode(Mode::Edit)),
@@ -93,6 +107,48 @@ struct Find {
     scroll_editor: bool,
     /// What the preview search was last computed for.
     preview_key: Option<(String, u64)>,
+    /// Show the replace row.
+    replace_open: bool,
+    replacement: String,
+    /// Short feedback such as "Replaced 3".
+    status: Option<String>,
+}
+
+/// User preferences shown in the Settings window.
+struct Settings {
+    /// Keep editor and preview aligned while scrolling in Split mode.
+    sync_scroll: bool,
+    /// Continue lists on Enter and indent list items with Tab.
+    smart_lists: bool,
+    show_format_bar: bool,
+}
+
+/// Scroll position of a pane, as of the last frame.
+#[derive(Clone, Copy)]
+struct ScrollInfo {
+    offset: f32,
+    max: f32,
+    rect: egui::Rect,
+}
+
+impl Default for ScrollInfo {
+    fn default() -> Self {
+        Self {
+            offset: 0.0,
+            max: 0.0,
+            rect: egui::Rect::NOTHING,
+        }
+    }
+}
+
+impl ScrollInfo {
+    fn fraction(&self) -> f32 {
+        if self.max > 0.0 {
+            (self.offset / self.max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
 }
 
 impl Find {
@@ -143,6 +199,18 @@ pub struct MdApp {
     /// Widget id of the editor's TextEdit (known after it is first shown).
     editor_id: Option<egui::Id>,
     history: History,
+    settings: Settings,
+    /// Text shown in the preview, keyed by a hash of the source.
+    preview_text: (Option<u64>, String),
+    /// Snapshot of the zoom factor, for `save`.
+    zoom: f32,
+    /// Move keyboard focus to the editor next frame.
+    focus_editor: bool,
+    editor_scroll: ScrollInfo,
+    preview_scroll: ScrollInfo,
+    /// Scroll offsets to apply next frame (scroll sync).
+    set_editor_scroll: Option<f32>,
+    set_preview_scroll: Option<f32>,
     #[cfg(target_os = "macos")]
     menu_bar: Option<crate::menu::macos::MenuBar>,
 }
@@ -174,6 +242,26 @@ impl MdApp {
             _ => default_mode(&doc),
         };
 
+        let storage = cc.storage;
+        let flag = |key: &str, default: bool| {
+            storage
+                .and_then(|s| s.get_string(key))
+                .map_or(default, |v| v == "true")
+        };
+        let settings = Settings {
+            sync_scroll: flag(SYNC_SCROLL_KEY, true),
+            smart_lists: flag(SMART_LISTS_KEY, true),
+            show_format_bar: flag(FORMAT_BAR_KEY, true),
+        };
+        let zoom = storage
+            .and_then(|s| s.get_string(ZOOM_KEY))
+            .and_then(|z| z.parse::<f32>().ok())
+            .filter(|z| (0.5..=3.0).contains(z))
+            .unwrap_or(1.0);
+        // Zoom is handled as app commands so it shows in menus and persists.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        cc.egui_ctx.set_zoom_factor(zoom);
+
         let history = History::new(&doc.text);
         let mut app = Self {
             doc,
@@ -201,6 +289,16 @@ impl MdApp {
             find: Find::default(),
             editor_id: None,
             history,
+            settings,
+            preview_text: (None, String::new()),
+            zoom,
+            focus_editor: false,
+            editor_scroll: ScrollInfo::default(),
+            preview_scroll: ScrollInfo::default(),
+            // egui persists scroll offsets across launches; a freshly opened
+            // document should start at the top.
+            set_editor_scroll: Some(0.0),
+            set_preview_scroll: Some(0.0),
             #[cfg(target_os = "macos")]
             menu_bar: crate::menu::macos::MenuBar::install(&cc.egui_ctx),
         };
@@ -243,6 +341,8 @@ impl MdApp {
         }
         self.mode = default_mode(&doc);
         self.history = History::new(&doc.text);
+        self.set_editor_scroll = Some(0.0);
+        self.set_preview_scroll = Some(0.0);
         self.doc = doc;
         self.conflict = None;
         self.cache = CommonMarkCache::default();
@@ -361,11 +461,20 @@ impl MdApp {
             Command::SaveAs => {
                 self.save_as(ctx);
             }
-            Command::Quit => self.request(ctx, Pending::Quit),
+            // Single-window app: closing the window quits, after the usual prompt.
+            Command::Close | Command::Quit => self.request(ctx, Pending::Quit),
             Command::Settings => self.settings_open = true,
             Command::Find => {
                 self.find.open = true;
                 self.find.focus = true;
+            }
+            Command::Replace => {
+                self.find.open = true;
+                self.find.replace_open = true;
+                self.find.focus = true;
+                if self.mode == Mode::View {
+                    self.mode = Mode::Split;
+                }
             }
             Command::FindNext | Command::FindPrev => {
                 let delta = if cmd == Command::FindNext { 1 } else { -1 };
@@ -376,8 +485,11 @@ impl MdApp {
                 self.find.step(delta);
                 self.cache.go_to_match(&self.preview_id, delta);
             }
-            Command::SetMode(m) => self.mode = m,
-            Command::CycleMode => self.mode = self.mode.next(),
+            Command::SetMode(m) => self.set_mode(m),
+            Command::CycleMode => self.set_mode(self.mode.next()),
+            Command::ZoomIn => egui::gui_zoom::zoom_in(ctx),
+            Command::ZoomOut => egui::gui_zoom::zoom_out(ctx),
+            Command::ZoomReset => ctx.set_zoom_factor(1.0),
             Command::ToggleTheme => {
                 let next = match ctx.theme() {
                     Theme::Dark => Theme::Light,
@@ -408,6 +520,17 @@ impl MdApp {
         }
         let sel = self.editor_sel(ctx);
         let edit = format::apply(fmt, &self.doc.text, sel.clone());
+        self.apply_edit(ctx, sel, edit, true);
+    }
+
+    /// Replace the document text with an edit as one undo step.
+    fn apply_edit(
+        &mut self,
+        ctx: &egui::Context,
+        sel: Range<usize>,
+        edit: format::Edit,
+        focus: bool,
+    ) {
         let before = Snapshot {
             text: std::mem::replace(&mut self.doc.text, edit.text),
             sel,
@@ -420,6 +543,65 @@ impl MdApp {
             },
         );
         self.set_editor_sel(ctx, edit.sel);
+        if focus && let Some(id) = self.editor_id {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+    }
+
+    fn set_mode(&mut self, mode: Mode) {
+        if mode != self.mode && mode != Mode::View {
+            self.focus_editor = true;
+        }
+        self.mode = mode;
+    }
+
+    /// Replace the active editor match and move to the next one.
+    fn replace_one(&mut self, ctx: &egui::Context) {
+        let Some(range) = self.find.matches.get(self.find.active).cloned() else {
+            return;
+        };
+        let sel = self.editor_sel(ctx);
+        let mut text = self.doc.text.clone();
+        text.replace_range(range.clone(), &self.find.replacement);
+        let caret = text[..range.start + self.find.replacement.len()]
+            .chars()
+            .count();
+        self.apply_edit(
+            ctx,
+            sel,
+            format::Edit {
+                text,
+                sel: caret..caret,
+            },
+            false,
+        );
+        self.find.recompute(&self.doc.text);
+        self.find.scroll_editor = true;
+        self.find.status = None;
+    }
+
+    fn replace_all(&mut self, ctx: &egui::Context) {
+        let n = self.find.matches.len();
+        if n == 0 {
+            return;
+        }
+        let sel = self.editor_sel(ctx);
+        let mut text = self.doc.text.clone();
+        for range in self.find.matches.iter().rev() {
+            text.replace_range(range.clone(), &self.find.replacement);
+        }
+        let caret = sel.start.min(text.chars().count());
+        self.apply_edit(
+            ctx,
+            sel,
+            format::Edit {
+                text,
+                sel: caret..caret,
+            },
+            false,
+        );
+        self.find.recompute(&self.doc.text);
+        self.find.status = Some(format!("Replaced {n}"));
     }
 
     /// The editor's current selection, in chars.
@@ -450,6 +632,44 @@ impl MdApp {
         }
     }
 
+    /// Smart list editing: Enter continues lists, Tab/Shift+Tab indents.
+    /// Runs before the editor sees the keys, and only consumes them when it
+    /// actually does something.
+    fn smart_list_keys(&mut self, ctx: &egui::Context) {
+        if !self.settings.smart_lists || self.mode == Mode::View {
+            return;
+        }
+        let Some(id) = self.editor_id else { return };
+        if !ctx.memory(|m| m.has_focus(id)) {
+            return;
+        }
+        let (enter, tab, shift_tab) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::Enter) && i.modifiers.is_none(),
+                i.key_pressed(Key::Tab) && i.modifiers.is_none(),
+                i.key_pressed(Key::Tab) && i.modifiers.shift_only(),
+            )
+        });
+        let sel = self.editor_sel(ctx);
+        let edit = if enter && sel.is_empty() {
+            format::continue_list(&self.doc.text, sel.start)
+                .inspect(|_| _ = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)))
+        } else if tab || shift_tab {
+            let mods = if shift_tab {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            };
+            format::indent(&self.doc.text, sel.clone(), shift_tab)
+                .inspect(|_| _ = ctx.input_mut(|i| i.consume_key(mods, Key::Tab)))
+        } else {
+            None
+        };
+        if let Some(edit) = edit {
+            self.apply_edit(ctx, sel, edit, true);
+        }
+    }
+
     fn restore(&mut self, ctx: &egui::Context, snap: Option<Snapshot>) {
         if let Some(snap) = snap {
             self.doc.text = snap.text;
@@ -469,6 +689,7 @@ impl MdApp {
         for cmd in cmds {
             self.run(ctx, cmd);
         }
+        self.smart_list_keys(ctx);
 
         // Files sent by the OS ("Open With", double-click in Finder).
         if let Some(path) = crate::open_files::take_latest() {
@@ -499,11 +720,15 @@ impl MdApp {
         self.find
             .recompute(if self.find.open { &self.doc.text } else { "" });
 
-        let key = (query.clone(), hash(&self.doc.text));
+        let text_hash = hash(&self.doc.text);
+        if self.preview_text.0 != Some(text_hash) {
+            self.preview_text = (Some(text_hash), html::simplify(&self.doc.text).into_owned());
+        }
+        let key = (query.clone(), text_hash);
         if self.find.preview_key.as_ref() != Some(&key) {
             *self.cache.search_query_mut(&self.preview_id) = query;
             self.cache
-                .update_search_matches(&self.preview_id, &self.doc.text);
+                .update_search_matches(&self.preview_id, &self.preview_text.1);
             self.find.preview_key = Some(key);
         }
     }
@@ -551,8 +776,9 @@ impl MdApp {
                 item(ui, "Save As…", Command::SaveAs, &mut cmd);
                 ui.separator();
                 item(ui, "Find…", Command::Find, &mut cmd);
+                item(ui, "Find and Replace…", Command::Replace, &mut cmd);
                 ui.separator();
-                item(ui, "Quit", Command::Quit, &mut cmd);
+                item(ui, "Close", Command::Close, &mut cmd);
             });
             if ui
                 .button("Settings")
@@ -568,8 +794,13 @@ impl MdApp {
                 (Mode::Edit, "Edit"),
                 (Mode::Split, "Split"),
             ] {
-                ui.selectable_value(&mut self.mode, mode, label)
-                    .on_hover_text(hint(&ctx, &Command::SetMode(mode)));
+                if ui
+                    .selectable_label(self.mode == mode, label)
+                    .on_hover_text(hint(&ctx, &Command::SetMode(mode)))
+                    .clicked()
+                {
+                    cmd = Some(Command::SetMode(mode));
+                }
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -592,7 +823,7 @@ impl MdApp {
 
     /// Formatting buttons shown above the editor (Edit and Split modes).
     fn format_bar(&mut self, ui: &mut egui::Ui) {
-        if self.mode == Mode::View {
+        if self.mode == Mode::View || !self.settings.show_format_bar {
             return;
         }
         let ctx = ui.ctx().clone();
@@ -741,10 +972,60 @@ impl MdApp {
             if ui.small_button("Next").clicked() {
                 step = 1;
             }
+            if self.mode != Mode::View {
+                ui.toggle_value(&mut self.find.replace_open, "Replace")
+                    .on_hover_text(hint(ui.ctx(), &Command::Replace));
+            }
             if ui.small_button("Done").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                 self.find.open = false;
+                self.find.replace_open = false;
+                self.find.status = None;
+                self.focus_editor = self.mode != Mode::View;
             }
         });
+        let mut replace = None;
+        if self.find.replace_open && self.mode != Mode::View {
+            ui.horizontal(|ui| {
+                // Line up with the find field.
+                let w = ui.fonts_mut(|f| {
+                    f.layout_no_wrap("Find".into(), egui::FontId::default(), Color32::WHITE)
+                        .size()
+                        .x
+                });
+                ui.add_space(w + ui.spacing().item_spacing.x);
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut self.find.replacement)
+                        .id_salt("find_replacement")
+                        .hint_text("Replace with…")
+                        .desired_width(240.0),
+                );
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    replace = Some(false);
+                    resp.request_focus();
+                }
+                let any = !self.find.matches.is_empty();
+                if ui
+                    .add_enabled(any, egui::Button::new("Replace").small())
+                    .clicked()
+                {
+                    replace = Some(false);
+                }
+                if ui
+                    .add_enabled(any, egui::Button::new("Replace All").small())
+                    .clicked()
+                {
+                    replace = Some(true);
+                }
+                if let Some(status) = &self.find.status {
+                    ui.weak(status);
+                }
+            });
+        }
+        match replace {
+            Some(false) => self.replace_one(&ui.ctx().clone()),
+            Some(true) => self.replace_all(&ui.ctx().clone()),
+            None => {}
+        }
         if step != 0 {
             self.find.step(step);
             self.cache.go_to_match(&self.preview_id, step);
@@ -752,22 +1033,48 @@ impl MdApp {
     }
 
     fn status_bar(&self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let mut zoom_reset = false;
         ui.horizontal(|ui| {
-            let words = self.doc.text.split_whitespace().count();
-            let lines = self.doc.text.lines().count().max(1);
-            ui.weak(format!("{lines} lines · {words} words"));
-            if self.doc.path.is_some() && !self.doc.exists_on_disk() {
-                ui.weak("· new file (not yet saved)");
+            let mut parts = Vec::new();
+            if self.mode != Mode::View {
+                let caret = self.editor_sel(&ctx).end;
+                let (line, col) = line_col(&self.doc.text, caret);
+                parts.push(format!("Ln {line}, Col {col}"));
             }
+            let words = self.doc.text.split_whitespace().count();
+            parts.push(format!(
+                "{words} {}",
+                if words == 1 { "word" } else { "words" }
+            ));
+            if words > 0 {
+                let minutes = words.div_ceil(WORDS_PER_MINUTE);
+                parts.push(format!("{minutes} min read"));
+            }
+            if self.doc.path.is_some() && !self.doc.exists_on_disk() {
+                parts.push("new file, not saved yet".to_owned());
+            }
+            ui.weak(parts.join(" · "));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let zoom = (ctx.zoom_factor() * 100.0).round() as i32;
+                if zoom != 100
+                    && ui
+                        .small_button(format!("{zoom}%"))
+                        .on_hover_text(format!("Reset zoom ({})", hint(&ctx, &Command::ZoomReset)))
+                        .clicked()
+                {
+                    zoom_reset = true;
+                }
                 ui.weak(format!(
-                    "{} find · {} save · {} cycle mode",
-                    hint(ui.ctx(), &Command::Find),
-                    hint(ui.ctx(), &Command::Save),
-                    hint(ui.ctx(), &Command::CycleMode)
+                    "{} find · {} save",
+                    hint(&ctx, &Command::Find),
+                    hint(&ctx, &Command::Save),
                 ));
             });
         });
+        if zoom_reset {
+            ctx.set_zoom_factor(1.0);
+        }
     }
 
     fn banners(&mut self, ui: &mut egui::Ui) {
@@ -832,6 +1139,36 @@ impl MdApp {
                     "{} toggles light/dark at any time.",
                     hint(ctx, &Command::ToggleTheme)
                 ));
+
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label("Zoom");
+                    let mut zoom = ctx.zoom_factor();
+                    let slider = egui::Slider::new(&mut zoom, 0.5..=3.0)
+                        .step_by(0.1)
+                        .custom_formatter(|z, _| format!("{:.0}%", z * 100.0));
+                    if ui.add(slider).changed() {
+                        ctx.set_zoom_factor(zoom);
+                    }
+                    if ui.small_button("Reset").clicked() {
+                        ctx.set_zoom_factor(1.0);
+                    }
+                });
+
+                ui.add_space(8.0);
+                ui.strong("Editor");
+                ui.checkbox(
+                    &mut self.settings.show_format_bar,
+                    "Show formatting toolbar",
+                );
+                ui.checkbox(
+                    &mut self.settings.smart_lists,
+                    "Continue lists on Enter, indent with Tab",
+                );
+                ui.checkbox(
+                    &mut self.settings.sync_scroll,
+                    "Sync scrolling in Split view",
+                );
             });
         self.settings_open = open;
         if let Some(cmd) = theme_cmd {
@@ -843,104 +1180,203 @@ impl MdApp {
         let find = &mut self.find;
         let text = &mut self.doc.text;
         let editor_id = &mut self.editor_id;
-        egui::ScrollArea::vertical()
+        let focus_editor = std::mem::take(&mut self.focus_editor);
+        let mut area = egui::ScrollArea::vertical()
             .id_salt("editor_scroll")
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                let rows = (ui.available_height() / ui.text_style_height(&TextStyle::Monospace))
-                    .floor()
-                    .max(1.0) as usize;
-                let out = egui::TextEdit::multiline(text)
-                    .id_salt("editor")
-                    .font(TextStyle::Monospace)
-                    .code_editor()
-                    .frame(egui::Frame::NONE)
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(rows)
-                    .lock_focus(true)
-                    .show(ui);
-                *editor_id = Some(out.response.id);
+            .auto_shrink(false);
+        if let Some(y) = self.set_editor_scroll.take() {
+            area = area.vertical_scroll_offset(y);
+        }
+        let out = area.show(ui, |ui| {
+            let rows = (ui.available_height() / ui.text_style_height(&TextStyle::Monospace))
+                .floor()
+                .max(1.0) as usize;
+            let out = egui::TextEdit::multiline(text)
+                .id_salt("editor")
+                .font(TextStyle::Monospace)
+                .code_editor()
+                .frame(egui::Frame::NONE)
+                .desired_width(f32::INFINITY)
+                .desired_rows(rows)
+                .lock_focus(true)
+                .show(ui);
+            *editor_id = Some(out.response.id);
+            if focus_editor {
+                out.response.request_focus();
+            }
 
-                if !find.open || find.matches.is_empty() {
-                    return;
-                }
-                // Highlight matches over the text.
-                let dark = ui.visuals().dark_mode;
-                let (fill, active_fill) = if dark {
-                    (
-                        Color32::from_rgba_unmultiplied(255, 200, 0, 50),
-                        Color32::from_rgba_unmultiplied(255, 160, 0, 130),
-                    )
+            if !find.open || find.matches.is_empty() {
+                return;
+            }
+            // Highlight matches over the text.
+            let dark = ui.visuals().dark_mode;
+            let (fill, active_fill) = if dark {
+                (
+                    Color32::from_rgba_unmultiplied(255, 200, 0, 50),
+                    Color32::from_rgba_unmultiplied(255, 160, 0, 130),
+                )
+            } else {
+                (
+                    Color32::from_rgba_unmultiplied(255, 210, 0, 90),
+                    Color32::from_rgba_unmultiplied(255, 140, 0, 150),
+                )
+            };
+            let galley = &out.galley;
+            let origin = out.galley_pos.to_vec2();
+            let painter = ui.painter_at(out.text_clip_rect);
+            let char_ranges = byte_to_char_ranges(text, &find.matches);
+            for (i, r) in char_ranges.iter().enumerate() {
+                let a = galley.pos_from_cursor(CCursor::new(r.start));
+                let b = galley.pos_from_cursor(CCursor::new(r.end));
+                let color = if i == find.active { active_fill } else { fill };
+                let rects = if (a.min.y - b.min.y).abs() < 1.0 {
+                    vec![egui::Rect::from_min_max(
+                        a.min,
+                        egui::pos2(b.min.x, a.max.y),
+                    )]
                 } else {
-                    (
-                        Color32::from_rgba_unmultiplied(255, 210, 0, 90),
-                        Color32::from_rgba_unmultiplied(255, 140, 0, 150),
-                    )
+                    // Match wraps onto the next row.
+                    vec![
+                        egui::Rect::from_min_max(a.min, egui::pos2(galley.rect.max.x, a.max.y)),
+                        egui::Rect::from_min_max(egui::pos2(0.0, b.min.y), b.max),
+                    ]
                 };
-                let galley = &out.galley;
-                let origin = out.galley_pos.to_vec2();
-                let painter = ui.painter_at(out.text_clip_rect);
-                let char_ranges = byte_to_char_ranges(text, &find.matches);
-                for (i, r) in char_ranges.iter().enumerate() {
-                    let a = galley.pos_from_cursor(CCursor::new(r.start));
-                    let b = galley.pos_from_cursor(CCursor::new(r.end));
-                    let color = if i == find.active { active_fill } else { fill };
-                    let rects = if (a.min.y - b.min.y).abs() < 1.0 {
-                        vec![egui::Rect::from_min_max(
-                            a.min,
-                            egui::pos2(b.min.x, a.max.y),
-                        )]
-                    } else {
-                        // Match wraps onto the next row.
-                        vec![
-                            egui::Rect::from_min_max(a.min, egui::pos2(galley.rect.max.x, a.max.y)),
-                            egui::Rect::from_min_max(egui::pos2(0.0, b.min.y), b.max),
-                        ]
-                    };
-                    for rect in rects {
-                        let rect = rect.translate(origin);
-                        painter.rect_filled(rect, 2.0, color);
-                        if i == find.active && find.scroll_editor {
-                            ui.scroll_to_rect(rect, Some(egui::Align::Center));
-                        }
+                for rect in rects {
+                    let rect = rect.translate(origin);
+                    painter.rect_filled(rect, 2.0, color);
+                    if i == find.active && find.scroll_editor {
+                        ui.scroll_to_rect(rect, Some(egui::Align::Center));
                     }
                 }
-                find.scroll_editor = false;
-            });
+            }
+            find.scroll_editor = false;
+        });
+        self.editor_scroll = scroll_info(&out);
     }
 
     fn preview(&mut self, ui: &mut egui::Ui, centered: bool) {
         let id = self.preview_id;
-        let text = &self.doc.text;
+        // The displayable version of the document (HTML rewritten).
+        let text = &self.preview_text.1;
         let cache = &mut self.cache;
-        egui::ScrollArea::vertical()
+        let mode = self.mode;
+        let mut area = egui::ScrollArea::vertical()
             .id_salt("preview_scroll")
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                let avail = ui.available_width();
-                let width = if centered {
-                    avail.min(PREVIEW_MAX_WIDTH)
-                } else {
-                    avail
-                };
-                let pad = ((avail - width) / 2.0).max(0.0);
-                ui.horizontal_top(|ui| {
-                    ui.add_space(pad);
-                    ui.vertical(|ui| {
-                        ui.set_width(width);
-                        if text.trim().is_empty() {
-                            ui.weak("Nothing to preview yet.");
-                        } else {
-                            CommonMarkViewer::new().show_with_id(id, ui, cache, text);
-                        }
-                    });
+            .auto_shrink(false);
+        if let Some(y) = self.set_preview_scroll.take() {
+            area = area.vertical_scroll_offset(y);
+        }
+        let out = area.show(ui, |ui| {
+            let avail = ui.available_width();
+            let width = if centered {
+                avail.min(PREVIEW_MAX_WIDTH)
+            } else {
+                avail
+            };
+            let pad = ((avail - width) / 2.0).max(0.0);
+            ui.horizontal_top(|ui| {
+                ui.add_space(pad);
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    if text.trim().is_empty() {
+                        empty_state(ui, mode);
+                    } else {
+                        CommonMarkViewer::new()
+                            .enable_scroll_to_heading(true)
+                            .show_with_id(id, ui, cache, text);
+                    }
                 });
-                if !text.trim().is_empty() {
-                    cache.apply_pending_scroll_delta(&id, ui);
-                    let user_scrolled = ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO);
-                    cache.sync_active_match(&id, user_scrolled);
+            });
+            if !text.trim().is_empty() {
+                cache.apply_pending_scroll_delta(&id, ui);
+                let user_scrolled = ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO);
+                cache.sync_active_match(&id, user_scrolled);
+            }
+        });
+        self.preview_scroll = scroll_info(&out);
+    }
+
+    /// In Split mode, scroll the other pane to match the one being scrolled.
+    fn sync_scroll(&mut self, ctx: &egui::Context, before: (ScrollInfo, ScrollInfo)) {
+        if self.mode != Mode::Split || !self.settings.sync_scroll {
+            return;
+        }
+        let pointer = ctx.pointer_hover_pos();
+        let over = |r: egui::Rect| pointer.is_some_and(|p| r.contains(p));
+        let (ed, pv) = (self.editor_scroll, self.preview_scroll);
+        let moved = |a: ScrollInfo, b: ScrollInfo| (a.offset - b.offset).abs() > 0.5;
+        let editor_leads = over(ed.rect)
+            || (!over(pv.rect)
+                && self
+                    .editor_id
+                    .is_some_and(|id| ctx.memory(|m| m.has_focus(id))));
+        if editor_leads && moved(ed, before.0) {
+            self.set_preview_scroll = Some(ed.fraction() * pv.max);
+            ctx.request_repaint();
+        } else if over(pv.rect) && moved(pv, before.1) {
+            self.set_editor_scroll = Some(pv.fraction() * ed.max);
+            ctx.request_repaint();
+        }
+    }
+
+    /// Route clicked links: other markdown files open in md, other local
+    /// files open with the system default app, web links go to the browser.
+    fn handle_links(&mut self, ctx: &egui::Context) {
+        let base = self
+            .doc
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        let mut open_md = None;
+        ctx.output_mut(|o| {
+            o.commands.retain_mut(|cmd| {
+                let egui::OutputCommand::OpenUrl(open) = cmd else {
+                    return true;
+                };
+                match resolve_local_link(&open.url, base.as_deref()) {
+                    Some(path) if is_markdown(&path) => {
+                        open_md = Some(path);
+                        false
+                    }
+                    Some(path) => {
+                        open.url = format!("file://{}", path.display());
+                        true
+                    }
+                    None => true,
                 }
             });
+        });
+        if let Some(path) = open_md {
+            self.request(ctx, Pending::Open(Some(path)));
+        }
+    }
+
+    /// Overlay shown while files are dragged over the window.
+    fn drop_overlay(&self, ctx: &egui::Context) {
+        if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+            return;
+        }
+        let rect = ctx.content_rect();
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("drop_overlay"),
+        ));
+        let v = ctx.global_style().visuals.clone();
+        painter.rect_filled(rect, 0.0, v.extreme_bg_color.gamma_multiply(0.85));
+        painter.rect_stroke(
+            rect.shrink(12.0),
+            12.0,
+            egui::Stroke::new(2.0, v.selection.stroke.color),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "Drop to open",
+            egui::FontId::proportional(24.0),
+            v.strong_text_color(),
+        );
     }
 
     fn confirm_dialog(&mut self, ctx: &egui::Context) {
@@ -949,22 +1385,43 @@ impl MdApp {
         };
         let mut choice = None;
         egui::Modal::new(egui::Id::unique("unsaved_changes")).show(ctx, |ui| {
-            ui.set_max_width(360.0);
-            ui.heading("Unsaved changes");
-            ui.label(format!(
-                "Do you want to save the changes to “{}”?",
-                self.doc.file_name()
-            ));
-            ui.add_space(8.0);
+            ui.set_width(380.0);
+            ui.label(
+                RichText::new(format!(
+                    "Do you want to save the changes you made to “{}”?",
+                    self.doc.file_name()
+                ))
+                .strong(),
+            );
+            ui.add_space(4.0);
+            ui.weak("Your changes will be lost if you don't save them.");
+            ui.add_space(12.0);
+            // Destructive option on the left; Cancel and the default (Save)
+            // on the right, as in standard save dialogs.
             ui.horizontal(|ui| {
-                if ui.button("Save").clicked() {
-                    choice = Some(0);
-                }
                 if ui.button("Don't Save").clicked() {
                     choice = Some(1);
                 }
-                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let save = egui::Button::new(
+                        RichText::new("Save").color(ui.visuals().selection.stroke.color),
+                    )
+                    .fill(ui.visuals().selection.bg_fill);
+                    if ui.add(save).clicked() {
+                        choice = Some(0);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        choice = Some(2);
+                    }
+                });
+            });
+            ui.input(|i| {
+                if i.key_pressed(Key::Enter) {
+                    choice = Some(0);
+                } else if i.key_pressed(Key::Escape) {
                     choice = Some(2);
+                } else if i.modifiers.command && i.key_pressed(Key::D) {
+                    choice = Some(1); // Cmd+D = Don't Save (macOS convention)
                 }
             });
         });
@@ -1002,6 +1459,7 @@ impl eframe::App for MdApp {
         });
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
 
+        let scroll_before = (self.editor_scroll, self.preview_scroll);
         match self.mode {
             Mode::View => {
                 egui::CentralPanel::default().show(ui, |ui| self.preview(ui, true));
@@ -1020,8 +1478,12 @@ impl eframe::App for MdApp {
             }
         }
 
+        self.sync_scroll(&ctx, scroll_before);
+        self.handle_links(&ctx);
+
         self.settings_window(&ctx);
         self.confirm_dialog(&ctx);
+        self.drop_overlay(&ctx);
 
         #[cfg(feature = "screenshot")]
         crate::screenshot::tick(&ctx);
@@ -1031,6 +1493,7 @@ impl eframe::App for MdApp {
         self.history.observe(&self.doc.text, sel, now);
 
         self.theme_pref = ctx.options(|o| o.theme_preference);
+        self.zoom = ctx.zoom_factor();
 
         #[cfg(target_os = "macos")]
         if let Some(bar) = &mut self.menu_bar {
@@ -1058,6 +1521,10 @@ impl eframe::App for MdApp {
             .map(|p| p.display().to_string())
             .collect();
         storage.set_string(RECENT_KEY, recent.join("\n"));
+        storage.set_string(ZOOM_KEY, self.zoom.to_string());
+        storage.set_string(SYNC_SCROLL_KEY, self.settings.sync_scroll.to_string());
+        storage.set_string(SMART_LISTS_KEY, self.settings.smart_lists.to_string());
+        storage.set_string(FORMAT_BAR_KEY, self.settings.show_format_bar.to_string());
     }
 }
 
@@ -1067,6 +1534,97 @@ fn default_mode(doc: &Document) -> Mode {
     } else {
         Mode::View
     }
+}
+
+fn scroll_info<R>(out: &egui::scroll_area::ScrollAreaOutput<R>) -> ScrollInfo {
+    ScrollInfo {
+        offset: out.state.clamped_offset().y,
+        max: (out.content_size.y - out.inner_rect.height()).max(0.0),
+        rect: out.inner_rect,
+    }
+}
+
+/// Helpful first-run content instead of a blank preview.
+fn empty_state(ui: &mut egui::Ui, mode: Mode) {
+    let ctx = ui.ctx().clone();
+    ui.add_space(24.0);
+    ui.heading("Nothing here yet");
+    ui.add_space(6.0);
+    if mode == Mode::View {
+        ui.label(format!(
+            "Switch to Edit ({}) or Split ({}) to start writing.",
+            hint(&ctx, &Command::SetMode(Mode::Edit)),
+            hint(&ctx, &Command::SetMode(Mode::Split)),
+        ));
+    } else {
+        ui.label("Start typing Markdown on the left; the preview updates as you go.");
+    }
+    ui.add_space(6.0);
+    ui.weak(format!(
+        "Open a file with {}, or drop one onto this window.",
+        hint(&ctx, &Command::Open)
+    ));
+}
+
+/// 1-based line and column of a char index.
+fn line_col(text: &str, caret: usize) -> (usize, usize) {
+    let mut line = 1;
+    let mut col = 1;
+    for c in text.chars().take(caret) {
+        if c == '\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    (line, col)
+}
+
+fn is_markdown(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "md" | "markdown" | "mdown" | "mkd"
+        )
+    })
+}
+
+/// Resolve a link to an existing local file, relative to the document.
+/// Returns `None` for web links, anchors and missing files.
+fn resolve_local_link(url: &str, base: Option<&Path>) -> Option<PathBuf> {
+    let url = url.strip_prefix("file://").unwrap_or(url);
+    if url.is_empty() || url.starts_with('#') || url.contains("://") || url.starts_with("mailto:") {
+        return None;
+    }
+    let path = percent_decode(url.split(['#', '?']).next()?);
+    let path = Path::new(&path);
+    let full = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base?.join(path)
+    };
+    full.exists().then_some(full)
+}
+
+/// Decode `%XX` escapes (e.g. `%20`) in a link path.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(b);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn hash(s: &str) -> u64 {
@@ -1119,6 +1677,25 @@ mod tests {
         };
         f.recompute("axb a.b");
         assert_eq!(f.matches, vec![4..7]);
+    }
+
+    #[test]
+    fn line_col_counts_from_one() {
+        assert_eq!(line_col("ab\ncd", 0), (1, 1));
+        assert_eq!(line_col("ab\ncd", 4), (2, 2));
+    }
+
+    #[test]
+    fn local_links_resolve_relative_to_document() {
+        let dir = std::env::temp_dir().join(format!("md-links-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("other doc.md"), "x").unwrap();
+        let got = resolve_local_link("other%20doc.md#intro", Some(&dir)).unwrap();
+        assert_eq!(got, dir.join("other doc.md"));
+        assert!(is_markdown(&got));
+        assert!(resolve_local_link("https://example.com", Some(&dir)).is_none());
+        assert!(resolve_local_link("#heading", Some(&dir)).is_none());
+        assert!(resolve_local_link("missing.md", Some(&dir)).is_none());
     }
 
     #[test]

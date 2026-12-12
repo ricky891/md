@@ -4,6 +4,7 @@ mod app;
 mod document;
 mod format;
 mod history;
+mod html;
 mod menu;
 mod open_files;
 #[cfg(feature = "screenshot")]

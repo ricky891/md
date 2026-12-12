@@ -323,6 +323,102 @@ fn footnote(text: &str, sel: Range<usize>) -> Edit {
     finish(out, def_start..def_start + "Footnote text.".len())
 }
 
+// ----- editor helpers (Enter / Tab inside lists) -----------------------------
+
+/// The list or quote marker at the start of a line: (indent, marker) byte lengths.
+fn line_marker(line: &str) -> Option<(usize, usize)> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    let rest = &line[indent..];
+    let marker = is_task(rest)
+        .or_else(|| is_bullet(rest))
+        .or_else(|| is_numbered(rest))
+        .or_else(|| rest.starts_with("> ").then_some(2))?;
+    Some((indent, marker))
+}
+
+/// What Enter should insert to continue the list or quote the caret is in.
+/// Returns `None` when Enter should behave normally.
+///
+/// On an empty item (just a marker), the marker is removed instead, which
+/// ends the list, as in most markdown editors.
+pub fn continue_list(text: &str, caret: usize) -> Option<Edit> {
+    let b = char_to_byte(text, caret);
+    let start = text[..b].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[b..].find('\n').map_or(text.len(), |i| b + i);
+    let line = &text[start..end];
+    let (indent, marker) = line_marker(line)?;
+    let content_start = start + indent + marker;
+    if b < content_start {
+        return None;
+    }
+    if line[indent + marker..].trim().is_empty() {
+        // Empty item: drop the marker and leave a blank line.
+        let out = format!("{}{}", &text[..start], &text[end..]);
+        return Some(finish(out, start..start));
+    }
+    let m = &line[indent..indent + marker];
+    let next = if is_task(m).is_some() {
+        "- [ ] ".to_owned()
+    } else if let Some(n) = m.strip_suffix(". ").and_then(|d| d.parse::<u64>().ok()) {
+        format!("{}. ", n + 1)
+    } else {
+        m.to_owned()
+    };
+    let insert = format!("\n{}{next}", &line[..indent]);
+    let out = format!("{}{insert}{}", &text[..b], &text[b..]);
+    let caret = b + insert.len();
+    Some(finish(out, caret..caret))
+}
+
+/// Indent (or outdent) the lines touched by the selection.
+/// Applies to list items and multi-line selections; returns `None` otherwise
+/// so Tab behaves normally.
+pub fn indent(text: &str, sel: Range<usize>, outdent: bool) -> Option<Edit> {
+    let sel = sel.start.min(sel.end)..sel.start.max(sel.end);
+    let bsel = char_to_byte(text, sel.start)..char_to_byte(text, sel.end);
+    let span = line_span(text, &bsel);
+    let multi = text[span.clone()].contains('\n');
+    if !multi && line_marker(&text[span.clone()]).is_none() {
+        return None;
+    }
+    let mut out_lines = Vec::new();
+    // Byte delta applied to the first line, for keeping a caret in place.
+    let mut first_delta: isize = 0;
+    for (i, line) in text[span.clone()].split('\n').enumerate() {
+        // Nested list items align with the parent's content: 3 for "1. ".
+        let unit = match line_marker(line) {
+            Some((ind, m)) if is_numbered(&line[ind..]).is_some() && m >= 3 => 3,
+            _ => 2,
+        };
+        let new = if outdent {
+            let spaces = line.len() - line.trim_start_matches(' ').len();
+            let n = if line.starts_with('\t') {
+                1
+            } else {
+                spaces.min(unit)
+            };
+            line[n..].to_owned()
+        } else if line.trim().is_empty() {
+            line.to_owned()
+        } else {
+            format!("{}{line}", " ".repeat(unit))
+        };
+        if i == 0 {
+            first_delta = new.len() as isize - line.len() as isize;
+        }
+        out_lines.push(new);
+    }
+    let replaced = out_lines.join("\n");
+    let out = format!("{}{replaced}{}", &text[..span.start], &text[span.end..]);
+    let new_sel = if sel.is_empty() && !multi {
+        let c = (bsel.start as isize + first_delta).max(span.start as isize) as usize;
+        c..c
+    } else {
+        span.start..span.start + replaced.len()
+    };
+    Some(finish(out, new_sel))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,6 +501,46 @@ mod tests {
             run(Fmt::CodeBlock, "x", 0..1),
             ("```\nx\n```\n".into(), "x".into())
         );
+    }
+
+    #[test]
+    fn enter_continues_lists() {
+        let t = "- one";
+        let e = continue_list(t, 5).unwrap();
+        assert_eq!(e.text, "- one\n- ");
+        assert_eq!(e.sel, 8..8);
+        assert_eq!(continue_list("3. x", 4).unwrap().text, "3. x\n4. ");
+        assert_eq!(
+            continue_list("- [x] done", 10).unwrap().text,
+            "- [x] done\n- [ ] "
+        );
+        assert_eq!(continue_list("  > q", 5).unwrap().text, "  > q\n  > ");
+        // Splitting an item in the middle carries the rest onto the new item.
+        assert_eq!(continue_list("- ab", 3).unwrap().text, "- a\n- b");
+    }
+
+    #[test]
+    fn enter_on_empty_item_ends_list() {
+        let e = continue_list("- a\n- ", 6).unwrap();
+        assert_eq!(e.text, "- a\n");
+        assert_eq!(e.sel, 4..4);
+    }
+
+    #[test]
+    fn enter_outside_lists_is_default() {
+        assert!(continue_list("plain", 5).is_none());
+        assert!(continue_list("- x", 1).is_none()); // caret inside the marker
+    }
+
+    #[test]
+    fn tab_indents_list_items() {
+        let e = indent("- a", 3..3, false).unwrap();
+        assert_eq!(e.text, "  - a");
+        assert_eq!(e.sel, 5..5);
+        assert_eq!(indent("1. a", 0..0, false).unwrap().text, "   1. a");
+        assert_eq!(indent("    - a", 7..7, true).unwrap().text, "  - a");
+        assert_eq!(indent("x\ny", 0..3, false).unwrap().text, "  x\n  y");
+        assert!(indent("plain", 2..2, false).is_none());
     }
 
     #[test]

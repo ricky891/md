@@ -21,14 +21,20 @@ pub enum Command {
     OpenRecent(usize),
     Save,
     SaveAs,
+    Close,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Quit,
     Settings,
     Find,
     FindNext,
     FindPrev,
+    Replace,
     SetMode(Mode),
     CycleMode,
     ToggleTheme,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
     SetTheme(ThemePreference),
     Undo,
     Redo,
@@ -93,6 +99,11 @@ pub mod macos {
     const T_PASTE: isize = 20;
     const T_UNDO: isize = 21;
     const T_REDO: isize = 22;
+    const T_CLOSE: isize = 23;
+    const T_REPLACE: isize = 24;
+    const T_ZOOM_IN: isize = 25;
+    const T_ZOOM_OUT: isize = 26;
+    const T_ZOOM_RESET: isize = 27;
     const T_FORMAT_BASE: isize = 100;
     const T_RECENT_BASE: isize = 1000;
 
@@ -142,6 +153,11 @@ pub mod macos {
             T_PASTE => Command::Paste,
             T_UNDO => Command::Undo,
             T_REDO => Command::Redo,
+            T_CLOSE => Command::Close,
+            T_REPLACE => Command::Replace,
+            T_ZOOM_IN => Command::ZoomIn,
+            T_ZOOM_OUT => Command::ZoomOut,
+            T_ZOOM_RESET => Command::ZoomReset,
             t if t >= T_RECENT_BASE => Command::OpenRecent((t - T_RECENT_BASE) as usize),
             t if t >= T_FORMAT_BASE => {
                 Command::Format(FORMATS.get((t - T_FORMAT_BASE) as usize)?.0)
@@ -290,6 +306,8 @@ pub mod macos {
             file.addItem(&sep());
             file.addItem(&item("Save", T_SAVE, "s", CMD));
             file.addItem(&item("Save As…", T_SAVE_AS, "s", CMD | SHIFT));
+            file.addItem(&sep());
+            file.addItem(&item("Close", T_CLOSE, "w", CMD));
             attach(&bar, &file);
 
             // Edit
@@ -302,6 +320,7 @@ pub mod macos {
             edit.addItem(&item("Paste", T_PASTE, "v", CMD));
             edit.addItem(&sep());
             edit.addItem(&item("Find…", T_FIND, "f", CMD));
+            edit.addItem(&item("Find and Replace…", T_REPLACE, "f", CMD | OPT));
             edit.addItem(&item("Find Next", T_FIND_NEXT, "g", CMD));
             edit.addItem(&item("Find Previous", T_FIND_PREV, "g", CMD | SHIFT));
             attach(&bar, &edit);
@@ -345,6 +364,10 @@ pub mod macos {
             theme_holder.setSubmenu(Some(&theme));
             view.addItem(&theme_holder);
             view.addItem(&item("Toggle Light/Dark", T_TOGGLE_THEME, "t", CMD));
+            view.addItem(&sep());
+            view.addItem(&item("Actual Size", T_ZOOM_RESET, "0", CMD));
+            view.addItem(&item("Zoom In", T_ZOOM_IN, "=", CMD));
+            view.addItem(&item("Zoom Out", T_ZOOM_OUT, "-", CMD));
             attach(&bar, &view);
 
             // Window

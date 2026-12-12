@@ -19,12 +19,17 @@
 
 - **View, Edit, or Split** — read rendered markdown, edit the source, or do both side by side with a live preview.
 - **Formatting toolbar** — one-click headings, bold, italic, strikethrough, code, links, images, lists, task lists, quotes, code blocks, tables, rules and footnotes. Buttons toggle, so pressing **B** on bold text un-bolds it.
+- **Smart lists** — Enter continues a list, quote or task list (numbering included); Enter on an empty item ends the list; Tab / Shift+Tab indent and outdent.
 - **Undo / redo** — document-level history; typing is grouped into natural steps and every toolbar action is its own step.
-- **Find** — highlights every match in both the editor and the preview, with next/previous navigation.
+- **Find & replace** — highlights every match in both the editor and the preview, with next/previous navigation, Replace and Replace All.
+- **Synced scrolling** — in Split view the preview follows the editor (and vice versa).
+- **Links that work** — web links open in your browser, links to other markdown files open in md, `#heading` links jump within the document.
 - **Light & dark themes** — follows the OS by default; switch in Settings or toggle with <kbd>Cmd/Ctrl</kbd>+<kbd>T</kbd>. Your choice is remembered.
-- **GitHub-flavored markdown** — tables, task lists, strikethrough, footnotes, and syntax-highlighted code blocks.
+- **GitHub-flavored markdown** — tables, task lists, strikethrough, footnotes, and syntax-highlighted code blocks. Common inline HTML (`<kbd>`, `<b>`, `<br>`, `<h1>`…) is rendered as GitHub would instead of showing raw tags.
 - **Live reload** — picks up changes made by other programs; if you also have unsaved edits, md asks which version to keep.
 - **Native feel on macOS** — real menu bar, appears in Finder's **Open With** menu, and recent files show up when you right-click the Dock icon.
+- **Zoom** — <kbd>Cmd/Ctrl</kbd> + <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>, remembered between launches.
+- **Accessible** — works with screen readers (VoiceOver, Narrator, Orca) via AccessKit.
 - **CLI first** — `md notes.md` opens a file, creating it on first save if it doesn't exist.
 - **Small** — a single ~8 MB binary with no runtime dependencies and no web view.
 
@@ -102,16 +107,22 @@ Then use `build.sh`:
 | <kbd>Cmd</kbd>+<kbd>N</kbd> | New document |
 | <kbd>Cmd</kbd>+<kbd>O</kbd> | Open… |
 | <kbd>Cmd</kbd>+<kbd>S</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>S</kbd> | Save / Save As… |
+| <kbd>Cmd</kbd>+<kbd>W</kbd> | Close |
 | <kbd>Cmd</kbd>+<kbd>Z</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>Z</kbd> | Undo / Redo |
 | <kbd>Cmd</kbd>+<kbd>F</kbd> | Find |
+| <kbd>Alt</kbd>+<kbd>Cmd</kbd>+<kbd>F</kbd> | Find and replace |
 | <kbd>Cmd</kbd>+<kbd>G</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>G</kbd> | Next / previous match |
 | <kbd>Cmd</kbd>+<kbd>B</kbd> / <kbd>I</kbd> | Bold / italic |
 | <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>X</kbd> | Strikethrough |
 | <kbd>Cmd</kbd>+<kbd>K</kbd> | Insert link |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Indent / outdent list items |
+| <kbd>Cmd</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd> | Zoom in / out / reset |
 | <kbd>Cmd</kbd>+<kbd>T</kbd> | Toggle light/dark |
 | <kbd>Cmd</kbd>+<kbd>,</kbd> | Settings |
 
-You can also drag a file onto the window to open it.
+You can also drag a file onto the window to open it. In the unsaved-changes dialog, <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels and <kbd>Cmd</kbd>+<kbd>D</kbd> discards.
+
+Settings (<kbd>Cmd</kbd>+<kbd>,</kbd>) cover the theme, zoom, the formatting toolbar, smart lists and synced scrolling.
 
 ## Development
 
@@ -127,7 +138,8 @@ Project layout:
 |---|---|
 | `src/main.rs` | CLI parsing and app startup (on macOS it owns the event loop so Finder "Open With" events arrive) |
 | `src/app.rs` | UI: toolbar, editor, preview, find, settings, dialogs |
-| `src/format.rs` | Formatting toolbar actions (pure functions, unit-tested) |
+| `src/format.rs` | Formatting toolbar actions and smart-list editing (pure functions, unit-tested) |
+| `src/html.rs` | Rewrites inline/block HTML into displayable markdown for the preview |
 | `src/history.rs` | Undo/redo history |
 | `src/menu.rs` | Commands and the native macOS menu bar |
 | `src/document.rs` | File loading/saving and dirty tracking |
