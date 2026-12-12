@@ -109,6 +109,8 @@ pub(crate) struct MdApp {
 impl MdApp {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>, launch: LaunchOptions) -> Self {
         let ctx = &cc.egui_ctx;
+        crate::fonts::install(ctx);
+        crate::theme::install(ctx);
         egui_extras::install_image_loaders(ctx);
         crate::mermaid::install(ctx);
         let mut prefs = Prefs::load(cc.storage);

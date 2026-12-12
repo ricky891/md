@@ -6,6 +6,7 @@ mod document;
 mod events;
 mod export;
 mod folder;
+mod fonts;
 mod format;
 mod history;
 mod html;
@@ -14,6 +15,7 @@ mod platform;
 mod preview;
 #[cfg(feature = "screenshot")]
 mod screenshot;
+mod theme;
 mod watcher;
 
 use std::path::PathBuf;

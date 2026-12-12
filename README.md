@@ -31,6 +31,7 @@
 - **Find & replace** — highlights every match in both the editor and the preview, with next/previous navigation, Replace and Replace All.
 - **Synced scrolling** — in Split view the preview follows the editor (and vice versa).
 - **Links that work** — web links open in your browser, links to other markdown files open in a new tab, `#heading` links jump within the document (GitHub-style anchors).
+- **Readable typography** — your system's own fonts (San Francisco and Menlo on macOS, Segoe UI and Cascadia/Consolas on Windows, your desktop font on Linux), a GitHub-style type scale, and GitHub's light and dark colours with every text colour checked against the WCAG contrast minimum.
 - **Light & dark themes** — follows the OS by default; switch in Settings or toggle with <kbd>Cmd/Ctrl</kbd>+<kbd>T</kbd>. Your choice is remembered.
 - **GitHub-flavored markdown** — tables, task lists, strikethrough, footnotes, and syntax-highlighted code blocks. Common HTML (`<kbd>`, `<b>`, `<br>`, `<h1>`, `<img>`…) is rendered as GitHub would instead of showing raw tags.
 - **Live reload** — picks up changes made by other programs; if you also have unsaved edits, md asks which version to keep.
@@ -167,6 +168,7 @@ Project layout:
 | `src/command.rs` | The commands shared by shortcuts, toolbar and native menus |
 | `src/events.rs` | Inbox for native menu clicks and OS "open file" requests |
 | `src/platform/` | Platform integration; `macos/` has the menu bar, "Open With" and recent documents |
+| `src/fonts.rs`, `src/theme.rs` | System font selection; colour palettes and type scale |
 | `src/watcher.rs` | Live reload when the file changes on disk |
 | `tests/cli.rs` | End-to-end CLI tests |
 
