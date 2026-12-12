@@ -792,6 +792,7 @@ fn editor(tab: &mut Tab, ui: &mut egui::Ui) {
     let (doc, find) = (&mut tab.doc, &mut tab.find);
     let id = tab.id;
     let out = area.show(ui, |ui| {
+        crate::theme::editor_text(ui);
         let rows = (ui.available_height() / ui.text_style_height(&TextStyle::Monospace))
             .floor()
             .max(1.0) as usize;
@@ -850,6 +851,7 @@ fn preview(tab: &mut Tab, ui: &mut egui::Ui, centered: bool) {
             ui.add_space(((avail - width) / 2.0).max(0.0));
             ui.vertical(|ui| {
                 ui.set_width(width);
+                crate::theme::document_text(ui);
                 if let Some(fm) = &rendered.front_matter {
                     front_matter(ui, fm, tab_id);
                 }
@@ -858,8 +860,11 @@ fn preview(tab: &mut Tab, ui: &mut egui::Ui, centered: bool) {
                         empty_state(ui, mode);
                     }
                 } else {
+                    let palette = crate::theme::Palette::of(ui);
                     CommonMarkViewer::new()
                         .enable_scroll_to_heading(true)
+                        .search_match_color(palette.find_match)
+                        .search_active_match_color(palette.find_active)
                         .default_implicit_uri_scheme(image_base.as_str())
                         .max_image_width(Some(width as usize))
                         .show_with_id(id, ui, cache, &rendered.text);
@@ -906,17 +911,8 @@ fn highlight_matches(
     if find.matches().is_empty() {
         return;
     }
-    let (fill, active_fill) = if ui.visuals().dark_mode {
-        (
-            Color32::from_rgba_unmultiplied(255, 200, 0, 50),
-            Color32::from_rgba_unmultiplied(255, 160, 0, 130),
-        )
-    } else {
-        (
-            Color32::from_rgba_unmultiplied(255, 210, 0, 90),
-            Color32::from_rgba_unmultiplied(255, 140, 0, 150),
-        )
-    };
+    let palette = crate::theme::Palette::of(ui);
+    let (fill, active_fill) = (palette.find_match, palette.find_active);
     let galley = &out.galley;
     let origin = out.galley_pos.to_vec2();
     let painter = ui.painter_at(out.text_clip_rect);
