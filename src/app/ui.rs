@@ -268,6 +268,9 @@ impl MdApp {
                     .on_hover_text(hint(&ctx, Command::Settings))
                     .clicked()
                 {
+                    if !open {
+                        platform::recheck_markdown_default();
+                    }
                     self.settings_open = !open;
                 }
             });
@@ -605,6 +608,7 @@ impl MdApp {
                     Some("When md starts without a file or folder."),
                     &mut self.prefs.restore_session,
                 );
+                default_app_row(ui);
             });
         if close || modal.should_close() {
             self.settings_open = false;
@@ -880,6 +884,42 @@ fn settings_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui))
         ui.set_min_height(30.0);
         ui.label(label);
         ui.with_layout(Layout::right_to_left(Align::Center), add);
+    });
+}
+
+/// "Open Markdown files with md by default", where the OS lets md check
+/// and change that (macOS 12+, running from md.app).
+fn default_app_row(ui: &mut egui::Ui) {
+    use platform::DefaultApp;
+    let state = platform::markdown_default();
+    if state == DefaultApp::Unavailable {
+        return;
+    }
+    let description = match &state {
+        DefaultApp::Yes => "Markdown files open in md.".to_owned(),
+        DefaultApp::Failed(why) => why.clone(),
+        _ => "Open Markdown files in md when you double-click them.".to_owned(),
+    };
+    ui.horizontal(|ui| {
+        ui.set_min_height(30.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label("Default app");
+            ui.label(RichText::new(description).small().weak());
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| match state {
+            DefaultApp::Yes => {
+                ui.label(RichText::new(icon::CHECK).size(ICON_SIZE).weak());
+            }
+            DefaultApp::Pending => {
+                ui.spinner();
+            }
+            _ => {
+                if secondary_button(ui, "Make default").clicked() {
+                    platform::make_markdown_default();
+                }
+            }
+        });
     });
 }
 

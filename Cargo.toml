@@ -30,8 +30,10 @@ serde = { version = "1.0.230", features = ["derive"] }
 # Used to receive "Open With" / double-click file events from Finder.
 winit = { version = "0.30.13", default-features = false }
 objc2 = "0.5"
-objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSThread"] }
-objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSResponder", "NSDocumentController", "NSMenu", "NSMenuItem", "NSEvent", "NSCell"] }
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSBundle", "NSError", "NSURL", "NSString", "NSThread"] }
+objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSResponder", "NSDocumentController", "NSMenu", "NSMenuItem", "NSEvent", "NSCell", "NSWorkspace"] }
+# The completion handler for "make md the default Markdown app".
+block2 = "0.5"
 
 [features]
 # Enables MD_SCREENSHOT=out.png (capture the window and exit) for README images.

@@ -90,3 +90,50 @@ pub(crate) fn clear_recent() {
     #[cfg(target_os = "macos")]
     macos::clear_recent();
 }
+
+/// Whether md opens Markdown files by default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only macOS can report a default app")
+)]
+pub(crate) enum DefaultApp {
+    /// Not something md can check or change here (another OS, an older
+    /// macOS, or md running outside its app bundle).
+    Unavailable,
+    /// md is the default.
+    Yes,
+    /// Another app is the default, or none is set.
+    No,
+    /// A change was asked for and the system hasn't answered yet.
+    Pending,
+    /// The system refused the change.
+    Failed(String),
+}
+
+/// Whether md is the default app for Markdown files. Cached; see
+/// [`recheck_markdown_default`].
+pub(crate) fn markdown_default() -> DefaultApp {
+    #[cfg(target_os = "macos")]
+    {
+        macos::markdown_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        DefaultApp::Unavailable
+    }
+}
+
+/// Ask the system to make md the default app for Markdown files. The
+/// answer arrives later; [`markdown_default`] reports it.
+pub(crate) fn make_markdown_default() {
+    #[cfg(target_os = "macos")]
+    macos::make_markdown_default();
+}
+
+/// Forget the cached answer, e.g. because the user may have changed the
+/// default in Finder since.
+pub(crate) fn recheck_markdown_default() {
+    #[cfg(target_os = "macos")]
+    macos::recheck_markdown_default();
+}

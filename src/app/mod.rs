@@ -364,7 +364,11 @@ impl MdApp {
                 self.prefs.sidebar_open = true;
                 self.prefs.sections.files = true;
             }
-            Command::Settings => self.settings_open = true,
+            Command::Settings => {
+                // The user may have changed the default app in Finder.
+                platform::recheck_markdown_default();
+                self.settings_open = true;
+            }
             Command::Find => self.tab_mut().find.show(false),
             Command::Replace => {
                 let tab = self.tab_mut();
