@@ -76,7 +76,8 @@ fn main() -> ExitCode {
             .with_title(title)
             .with_app_id("md")
             .with_inner_size([1000.0, 720.0])
-            .with_min_inner_size([480.0, 320.0]),
+            .with_min_inner_size([480.0, 320.0])
+            .with_icon(app_icon()),
         ..Default::default()
     };
     let app_creator: eframe::AppCreator<'_> =
@@ -141,5 +142,21 @@ fn init_logging() {
     };
     if log::set_logger(&StderrLogger).is_ok() {
         log::set_max_level(level);
+    }
+}
+
+/// The app's own icon. Without one, eframe shows its default egui logo in
+/// the Dock and taskbar, even when md runs from its app bundle.
+fn app_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-512.png"))
+        .expect("the bundled icon is a valid PNG")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn app_icon_decodes() {
+        let icon = super::app_icon();
+        assert_eq!((icon.width, icon.height), (512, 512));
     }
 }
