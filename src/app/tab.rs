@@ -119,15 +119,6 @@ impl Tab {
         self.doc.path().is_none() && !self.doc.is_dirty() && self.doc.text().is_empty()
     }
 
-    pub(super) fn title(&self) -> String {
-        let name = self.doc.file_name();
-        if self.doc.is_dirty() {
-            format!("• {name}")
-        } else {
-            name
-        }
-    }
-
     /// The folder relative links and images resolve against.
     pub(super) fn base_dir(&self) -> Option<PathBuf> {
         self.doc

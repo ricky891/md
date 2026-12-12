@@ -18,8 +18,9 @@
 ## Features
 
 - **View, Edit, or Split** — read rendered markdown, edit the source, or do both side by side with a live preview.
-- **Tabs and folders** — open several documents at once, or `md docs/` to browse a folder of markdown files in the sidebar.
-- **Outline** — a clickable table of contents for the current document in the sidebar.
+- **A calm, modern interface** — a full-height sidebar with your open documents, the outline and the folder's files; a slim header with the title, a View/Edit/Split switch, find and theme; frameless icon controls; and floating, rounded find and settings cards. On macOS the window buttons sit in the app's own header.
+- **Several documents and folders** — open as many documents as you like (listed in the sidebar), or `md docs/` to browse a folder of markdown files.
+- **Outline** — a clickable table of contents for the current document.
 - **Images** — local PNG, JPEG, GIF, WebP and SVG images render in the preview, relative to the document. Paste an image from the clipboard into the editor and md saves it to `assets/` and inserts the link.
 - **Mermaid diagrams** — flowcharts, sequence, class, state, ER, pie, Gantt, timeline, journey, mindmap, git graph, XY and quadrant charts render natively (no browser or Node.js), in light or dark to match the app, and live as you type. A diagram with a syntax error shows the error above its source. Exported HTML includes the diagrams as SVG.
 - **Front matter** — YAML (`---`) and TOML (`+++`) metadata shows as a tidy table instead of stray text.
@@ -30,8 +31,8 @@
 - **Undo / redo** — document-level history; typing is grouped into natural steps and every toolbar action is its own step.
 - **Find & replace** — highlights every match in both the editor and the preview, with next/previous navigation, Replace and Replace All.
 - **Synced scrolling** — in Split view the preview follows the editor (and vice versa).
-- **Links that work** — web links open in your browser, links to other markdown files open in a new tab, `#heading` links jump within the document (GitHub-style anchors).
-- **Readable typography** — your system's own fonts (San Francisco and Menlo on macOS, Segoe UI and Cascadia/Consolas on Windows, your desktop font on Linux), a GitHub-style type scale, and GitHub's light and dark colours with every text colour checked against the WCAG contrast minimum.
+- **Links that work** — web links open in your browser, links to other markdown files open as another document, `#heading` links jump within the document (GitHub-style anchors).
+- **Readable typography** — your system's own fonts (San Francisco and Menlo on macOS, Segoe UI and Cascadia/Consolas on Windows, your desktop font on Linux), a GitHub-style type scale, and warm neutral light and dark palettes with every text colour checked against the WCAG contrast minimum.
 - **Light & dark themes** — follows the OS by default; switch in Settings or toggle with <kbd>Cmd/Ctrl</kbd>+<kbd>T</kbd>. Your choice is remembered.
 - **GitHub-flavored markdown** — tables, task lists, strikethrough, footnotes, and syntax-highlighted code blocks. Common HTML (`<kbd>`, `<b>`, `<br>`, `<h1>`, `<img>`…) is rendered as GitHub would instead of showing raw tags.
 - **Live reload** — picks up changes made by other programs; if you also have unsaved edits, md asks which version to keep.
@@ -119,12 +120,12 @@ Then use `build.sh`:
 |---|---|
 | <kbd>Cmd</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | View / Edit / Split mode |
 | <kbd>Cmd</kbd>+<kbd>E</kbd> | Cycle modes |
-| <kbd>Cmd</kbd>+<kbd>N</kbd> | New tab |
+| <kbd>Cmd</kbd>+<kbd>N</kbd> | New document |
 | <kbd>Cmd</kbd>+<kbd>O</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>O</kbd> | Open file / folder… |
 | <kbd>Cmd</kbd>+<kbd>S</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>S</kbd> | Save / Save As… |
-| <kbd>Cmd</kbd>+<kbd>W</kbd> | Close tab |
-| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>]</kbd> | Next tab (add <kbd>Shift</kbd> / use <kbd>[</kbd> for previous) |
-| <kbd>Cmd</kbd>+<kbd>\</kbd> | Toggle sidebar (outline and files) |
+| <kbd>Cmd</kbd>+<kbd>W</kbd> | Close document |
+| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>]</kbd> | Next document (add <kbd>Shift</kbd> / use <kbd>[</kbd> for previous) |
+| <kbd>Cmd</kbd>+<kbd>\</kbd> | Show or hide the sidebar |
 | <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>E</kbd> | Export as HTML |
 | <kbd>Cmd</kbd>+<kbd>P</kbd> | Print (opens a print-ready page in your browser) |
 | <kbd>Cmd</kbd>+<kbd>Z</kbd> / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>Z</kbd> | Undo / Redo |
@@ -156,7 +157,7 @@ Project layout:
 | Path | What |
 |---|---|
 | `src/main.rs` | CLI parsing, logging, startup |
-| `src/app/` | The egui app: tabs and commands (`mod.rs`), per-document state (`tab.rs`), rendering (`ui.rs`), find & replace, preferences, key bindings, scroll sync, link routing |
+| `src/app/` | The egui app: documents and commands (`mod.rs`), per-document state (`tab.rs`), rendering (`ui.rs`), find & replace, preferences, key bindings, scroll sync, link routing |
 | `src/preview.rs` | What the preview shows: front matter split, diagrams, heading anchors and outline |
 | `src/mermaid.rs` | Mermaid rendering: a `mermaid://` image loader backed by a background render thread, and inline SVG for export |
 | `src/export.rs` | Standalone HTML export and print pages |
@@ -168,7 +169,7 @@ Project layout:
 | `src/command.rs` | The commands shared by shortcuts, toolbar and native menus |
 | `src/events.rs` | Inbox for native menu clicks and OS "open file" requests |
 | `src/platform/` | Platform integration; `macos/` has the menu bar, "Open With" and recent documents |
-| `src/fonts.rs`, `src/theme.rs` | System font selection; colour palettes and type scale |
+| `src/fonts.rs`, `src/theme.rs` | System and icon fonts; colour palettes, shapes and type scale |
 | `src/watcher.rs` | Live reload when the file changes on disk |
 | `tests/cli.rs` | End-to-end CLI tests |
 
@@ -184,7 +185,7 @@ MD_SCREENSHOT=docs/split-dark.png MD_THEME=dark MD_MODE=split \
   ./target/release/md docs/demo.md
 ```
 
-`MD_THEME` is `light`, `dark` or `system`, and `MD_MODE` is `view`, `edit` or `split`. With the `screenshot` feature, `MD_FIND=<text>` also opens the find bar with that query.
+`MD_THEME` is `light`, `dark` or `system`, and `MD_MODE` is `view`, `edit` or `split`. `MD_SIDEBAR=1` shows the sidebar. With the `screenshot` feature, `MD_FIND=<text>` also opens the find bar with that query.
 
 The terminal demo is recorded with [VHS](https://github.com/charmbracelet/vhs):
 

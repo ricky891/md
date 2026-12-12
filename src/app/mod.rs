@@ -38,6 +38,7 @@ pub(crate) struct LaunchOptions {
     pub(crate) mode: Option<Mode>,
     /// Open the find bar with this query.
     pub(crate) find: Option<String>,
+    pub(crate) sidebar: Option<bool>,
 }
 
 /// An action that would discard unsaved changes and so needs confirmation.
@@ -48,15 +49,9 @@ enum Pending {
     Quit,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SidebarView {
-    Outline,
-    Files,
-}
-
 /// An open folder: its markdown files and a watcher that keeps them current.
 #[derive(Debug)]
-struct Folder {
+pub(super) struct Folder {
     root: PathBuf,
     tree: Vec<Node>,
     watcher: Option<FileWatcher>,
@@ -81,7 +76,7 @@ impl Folder {
         }
     }
 
-    fn name(&self) -> String {
+    pub(super) fn name(&self) -> String {
         self.root.file_name().map_or_else(
             || self.root.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
@@ -97,7 +92,8 @@ pub(crate) struct MdApp {
     prefs: Prefs,
     native: NativeUi,
     folder: Option<Folder>,
-    sidebar_view: SidebarView,
+    /// Where the document is drawn (for placing the find card).
+    content_rect: egui::Rect,
     pending: Option<Pending>,
     allow_close: bool,
     settings_open: bool,
@@ -117,6 +113,9 @@ impl MdApp {
         if let Some(theme) = launch.theme {
             prefs.theme = theme;
         }
+        if let Some(open) = launch.sidebar {
+            prefs.sidebar_open = open;
+        }
         ctx.set_theme(prefs.theme);
         // Zoom is handled as app commands so it shows in menus and persists.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -128,7 +127,7 @@ impl MdApp {
             next_tab_id: 0,
             native: NativeUi::install(ctx),
             folder: None,
-            sidebar_view: SidebarView::Outline,
+            content_rect: egui::Rect::NOTHING,
             pending: None,
             allow_close: false,
             settings_open: false,
@@ -213,7 +212,7 @@ impl MdApp {
         let root = root.canonicalize().unwrap_or(root);
         let readme = folder::default_document(&root);
         self.folder = Some(Folder::open(root, ctx));
-        self.sidebar_view = SidebarView::Files;
+        self.prefs.sections.files = true;
         self.prefs.sidebar_open = true;
         if let Some(readme) = readme
             && self.tabs.iter().all(Tab::is_blank)
@@ -359,11 +358,11 @@ impl MdApp {
             Command::ToggleSidebar => self.prefs.sidebar_open = !self.prefs.sidebar_open,
             Command::ShowOutline => {
                 self.prefs.sidebar_open = true;
-                self.sidebar_view = SidebarView::Outline;
+                self.prefs.sections.outline = true;
             }
             Command::ShowFiles => {
                 self.prefs.sidebar_open = true;
-                self.sidebar_view = SidebarView::Files;
+                self.prefs.sections.files = true;
             }
             Command::Settings => self.settings_open = true,
             Command::Find => self.tab_mut().find.show(false),

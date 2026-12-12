@@ -27,29 +27,6 @@ pub(crate) enum Fmt {
     Footnote,
 }
 
-impl Fmt {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Fmt::Heading(0) => "Paragraph",
-            Fmt::Heading(_) => "Heading",
-            Fmt::Bold => "Bold",
-            Fmt::Italic => "Italic",
-            Fmt::Strike => "Strikethrough",
-            Fmt::Code => "Inline code",
-            Fmt::Link => "Link",
-            Fmt::Image => "Image",
-            Fmt::BulletList => "Bulleted list",
-            Fmt::NumberedList => "Numbered list",
-            Fmt::TaskList => "Task list",
-            Fmt::Quote => "Quote",
-            Fmt::CodeBlock => "Code block",
-            Fmt::Table => "Table",
-            Fmt::Rule => "Horizontal rule",
-            Fmt::Footnote => "Footnote",
-        }
-    }
-}
-
 /// Result of a formatting action.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Edit {
