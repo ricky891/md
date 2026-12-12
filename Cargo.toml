@@ -2,6 +2,7 @@
 name = "md"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 description = "A lightweight markdown viewer and editor"
 license = "MIT"
 repository = "https://github.com/ricky891/md"
@@ -11,11 +12,13 @@ clap = { version = "4.6.10", features = ["derive"] }
 eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "persistence", "wayland", "x11"] }
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 egui_commonmark = { version = "0.27.0", features = ["better_syntax_highlighting", "pulldown_cmark", "regex"], default-features = false }
+log = "0.4.35"
 notify = "9.0.0"
 png = { version = "0.18.1", optional = true }
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1.13.2"
 rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Used to receive "Open With" / double-click file events from Finder.
@@ -28,9 +31,34 @@ objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSResponder", "
 # Enables MD_SCREENSHOT=out.png (capture the window and exit) for README images.
 screenshot = ["dep:png"]
 
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "warn"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+# Pedantic lints that add noise without value for a GUI app:
+cast_possible_truncation = "allow"  # f32 pixel <-> usize conversions
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+too_many_lines = "allow"            # egui layout code reads top to bottom
+missing_errors_doc = "allow"        # crate-private API
+missing_panics_doc = "allow"
+
 [profile.release]
 opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+[dev-dependencies]
+ron = "0.12"

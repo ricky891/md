@@ -12,12 +12,12 @@ use eframe::egui::{self, ScreenshotCallback, ViewportCommand};
 const SETTLE_FRAMES: u32 = 10;
 const SETTLE_SECS: f64 = 1.0;
 
-pub fn tick(ctx: &egui::Context) {
+pub(crate) fn tick(ctx: &egui::Context) {
     static FRAME: AtomicU32 = AtomicU32::new(0);
+    static CAPTURED: AtomicBool = AtomicBool::new(false);
     let Ok(path) = std::env::var("MD_SCREENSHOT") else {
         return;
     };
-    static CAPTURED: AtomicBool = AtomicBool::new(false);
     let n = FRAME.fetch_add(1, Ordering::Relaxed);
     let settled = n >= SETTLE_FRAMES && ctx.input(|i| i.time) >= SETTLE_SECS;
     if !settled {
@@ -43,7 +43,11 @@ fn save_png(path: &str, image: &egui::ColorImage) -> Result<(), Box<dyn std::err
     let mut enc = png::Encoder::new(file, w as u32, h as u32);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
-    let rgba: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_array()).collect();
+    let rgba: Vec<u8> = image
+        .pixels()
+        .iter()
+        .flat_map(egui::Color32::to_array)
+        .collect();
     enc.write_header()?.write_image_data(&rgba)?;
     Ok(())
 }

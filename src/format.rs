@@ -4,10 +4,11 @@
 //! the edited text plus the new selection. Pure functions, so they're easy to
 //! test and independent of the UI.
 
+use std::fmt::Write as _;
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fmt {
+pub(crate) enum Fmt {
     /// Heading level 1–6; 0 turns the line back into a paragraph.
     Heading(u8),
     Bold,
@@ -27,7 +28,7 @@ pub enum Fmt {
 }
 
 impl Fmt {
-    pub fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Fmt::Heading(0) => "Paragraph",
             Fmt::Heading(_) => "Heading",
@@ -51,13 +52,13 @@ impl Fmt {
 
 /// Result of a formatting action.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Edit {
-    pub text: String,
+pub(crate) struct Edit {
+    pub(crate) text: String,
     /// New selection, in chars.
-    pub sel: Range<usize>,
+    pub(crate) sel: Range<usize>,
 }
 
-pub fn apply(fmt: Fmt, text: &str, sel: Range<usize>) -> Edit {
+pub(crate) fn apply(fmt: Fmt, text: &str, sel: Range<usize>) -> Edit {
     let sel = sel.start.min(sel.end)..sel.start.max(sel.end);
     let b = |c: usize| char_to_byte(text, c);
     let bsel = b(sel.start)..b(sel.end);
@@ -70,10 +71,10 @@ pub fn apply(fmt: Fmt, text: &str, sel: Range<usize>) -> Edit {
         Fmt::Image => link(text, bsel, true),
         Fmt::Heading(level) => map_lines(text, bsel, |line, _| {
             let body = strip_heading(line);
-            if level == 0 {
-                body.to_owned()
-            } else {
-                format!("{} {body}", "#".repeat(level as usize))
+            // Markdown has six heading levels; 0 means plain paragraph.
+            match level.min(6) {
+                0 => body.to_owned(),
+                n => format!("{} {body}", "#".repeat(usize::from(n))),
             }
         }),
         Fmt::BulletList => toggle_prefix(text, bsel, |_| "- ".to_owned(), is_bullet),
@@ -292,21 +293,22 @@ fn block(text: &str, sel: Range<usize>, block: &str, select: Option<Range<usize>
     };
     let out = format!("{before}{lead}{block}{trail}{after}");
     let base = before.len() + lead.len();
-    let new_sel = match select {
-        Some(r) => base + r.start..base + r.end,
-        None => {
-            let end = base + block.len() + trail.len();
-            end..end
-        }
+    let new_sel = if let Some(r) = select {
+        base + r.start..base + r.end
+    } else {
+        let end = base + block.len() + trail.len();
+        end..end
     };
     finish(out, new_sel)
 }
 
 fn footnote(text: &str, sel: Range<usize>) -> Edit {
-    // Next unused footnote number.
-    let n = (1..)
+    // Next unused footnote number. There are at most as many used numbers
+    // as "[^" occurrences, so one of these is always free.
+    let used = text.matches("[^").count();
+    let n = (1..=used + 1)
         .find(|n| !text.contains(&format!("[^{n}]")))
-        .unwrap_or(1);
+        .unwrap_or(used + 1);
     let marker = format!("[^{n}]");
     let inner = &text[sel.clone()];
     let mut out = format!("{}{inner}{marker}{}", &text[..sel.start], &text[sel.end..]);
@@ -319,7 +321,7 @@ fn footnote(text: &str, sel: Range<usize>) -> Edit {
     };
     out.push_str(sep);
     let def_start = out.len() + marker.len() + 2;
-    out.push_str(&format!("{marker}: Footnote text.\n"));
+    let _ = writeln!(out, "{marker}: Footnote text.");
     finish(out, def_start..def_start + "Footnote text.".len())
 }
 
@@ -341,7 +343,7 @@ fn line_marker(line: &str) -> Option<(usize, usize)> {
 ///
 /// On an empty item (just a marker), the marker is removed instead, which
 /// ends the list, as in most markdown editors.
-pub fn continue_list(text: &str, caret: usize) -> Option<Edit> {
+pub(crate) fn continue_list(text: &str, caret: usize) -> Option<Edit> {
     let b = char_to_byte(text, caret);
     let start = text[..b].rfind('\n').map_or(0, |i| i + 1);
     let end = text[b..].find('\n').map_or(text.len(), |i| b + i);
@@ -373,7 +375,7 @@ pub fn continue_list(text: &str, caret: usize) -> Option<Edit> {
 /// Indent (or outdent) the lines touched by the selection.
 /// Applies to list items and multi-line selections; returns `None` otherwise
 /// so Tab behaves normally.
-pub fn indent(text: &str, sel: Range<usize>, outdent: bool) -> Option<Edit> {
+pub(crate) fn indent(text: &str, sel: Range<usize>, outdent: bool) -> Option<Edit> {
     let sel = sel.start.min(sel.end)..sel.start.max(sel.end);
     let bsel = char_to_byte(text, sel.start)..char_to_byte(text, sel.end);
     let span = line_span(text, &bsel);

@@ -1,0 +1,92 @@
+//! Platform integration behind one small, cross-platform API.
+//!
+//! macOS gets a native menu bar, Finder "Open With" support and the system
+//! recent-documents list (shown in the Dock menu). Other platforms use the
+//! defaults; the rest of the app never needs `#[cfg]` for these.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{self, ThemePreference};
+
+use crate::command::Mode;
+
+#[cfg(target_os = "macos")]
+mod macos;
+
+/// Run the app's event loop.
+///
+/// On macOS the event loop is created here so the "open documents" handler
+/// can be installed before launch finishes; otherwise the file that launched
+/// the app would be lost.
+pub(crate) fn run(
+    app_name: &str,
+    options: eframe::NativeOptions,
+    app_creator: eframe::AppCreator<'_>,
+) -> eframe::Result {
+    #[cfg(target_os = "macos")]
+    {
+        macos::run(app_name, options, app_creator)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        eframe::run_native(app_name, options, app_creator)
+    }
+}
+
+/// State mirrored into native UI such as the macOS menu bar.
+#[derive(Debug)]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only macOS has native UI to mirror into")
+)]
+pub(crate) struct NativeUiState<'a> {
+    pub(crate) mode: Mode,
+    pub(crate) theme: ThemePreference,
+    pub(crate) recent: &'a [PathBuf],
+}
+
+/// Native UI owned by the app (the macOS menu bar; nothing elsewhere).
+#[derive(Debug, Default)]
+pub(crate) struct NativeUi {
+    #[cfg(target_os = "macos")]
+    menu_bar: Option<macos::menu::MenuBar>,
+}
+
+impl NativeUi {
+    /// Install native UI. Call once the app has finished launching.
+    pub(crate) fn install(ctx: &egui::Context) -> Self {
+        crate::events::set_waker(ctx);
+        Self {
+            #[cfg(target_os = "macos")]
+            menu_bar: macos::menu::MenuBar::install(),
+        }
+    }
+
+    /// Keep native UI (checkmarks, recent files) in sync with the app.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(clippy::unused_self, reason = "no native UI on this platform")
+    )]
+    pub(crate) fn sync(&mut self, state: &NativeUiState<'_>) {
+        #[cfg(target_os = "macos")]
+        if let Some(bar) = &mut self.menu_bar {
+            bar.sync(state);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = state;
+    }
+}
+
+/// Remember `path` in the OS recent-documents list, where there is one.
+pub(crate) fn note_recent(path: &Path) {
+    #[cfg(target_os = "macos")]
+    macos::note_recent(path);
+    #[cfg(not(target_os = "macos"))]
+    let _ = path;
+}
+
+/// Clear the OS recent-documents list, where there is one.
+pub(crate) fn clear_recent() {
+    #[cfg(target_os = "macos")]
+    macos::clear_recent();
+}

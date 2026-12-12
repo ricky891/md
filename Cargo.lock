@@ -1961,6 +1961,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_commonmark",
+ "log",
  "notify",
  "objc2 0.5.3",
  "objc2-app-kit 0.2.2",
@@ -1969,6 +1970,8 @@ dependencies = [
  "pulldown-cmark",
  "regex",
  "rfd",
+ "ron",
+ "serde",
  "winit",
 ]
 
