@@ -8,14 +8,17 @@ license = "MIT"
 repository = "https://github.com/ricky891/md"
 
 [dependencies]
+arboard = "3.7"
 clap = { version = "4.6.10", features = ["derive"] }
 eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "persistence", "wayland", "x11"] }
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
-egui_commonmark = { version = "0.27.0", features = ["better_syntax_highlighting", "pulldown_cmark", "regex"], default-features = false }
+egui_commonmark = { version = "0.27.0", features = ["better_syntax_highlighting", "load-images", "pulldown_cmark", "regex"], default-features = false }
+egui_extras = { version = "0.38", default-features = false, features = ["file", "image", "svg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 log = "0.4.35"
 notify = "9.0.0"
-png = { version = "0.18.1", optional = true }
-pulldown-cmark = { version = "0.13", default-features = false }
+png = "0.18.1"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 regex = "1.13.2"
 rfd = "0.18.0"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -29,7 +32,7 @@ objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSResponder", "
 
 [features]
 # Enables MD_SCREENSHOT=out.png (capture the window and exit) for README images.
-screenshot = ["dep:png"]
+screenshot = []
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::document::is_markdown;
+
 /// Where a clicked link should go.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum LinkTarget {
@@ -20,14 +22,6 @@ pub(crate) fn classify(url: &str, base_dir: Option<&Path>) -> LinkTarget {
         Some(path) => LinkTarget::LocalFile(path),
         None => LinkTarget::External,
     }
-}
-
-pub(crate) fn is_markdown(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["md", "markdown", "mdown", "mkd"]
-            .iter()
-            .any(|m| e.eq_ignore_ascii_case(m))
-    })
 }
 
 /// Resolve a link to an existing local file, relative to the document.

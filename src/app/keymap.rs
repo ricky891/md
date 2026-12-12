@@ -11,6 +11,7 @@ use crate::format::Fmt;
 const CMD: Modifiers = Modifiers::COMMAND;
 const CMD_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
 const CMD_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
+const CTRL_SHIFT: Modifiers = Modifiers::CTRL.plus(Modifiers::SHIFT);
 
 const fn sc(mods: Modifiers, key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(mods, key)
@@ -27,7 +28,15 @@ pub(crate) const SHORTCUTS: &[(KeyboardShortcut, Command)] = &[
     (sc(CMD_SHIFT, Key::S), Command::SaveAs),
     (sc(CMD, Key::S), Command::Save),
     (sc(CMD, Key::N), Command::New),
+    (sc(CMD_SHIFT, Key::O), Command::OpenFolder),
     (sc(CMD, Key::O), Command::Open),
+    (sc(CMD_SHIFT, Key::E), Command::ExportHtml),
+    (sc(CMD, Key::P), Command::Print),
+    (sc(CTRL_SHIFT, Key::Tab), Command::PrevTab),
+    (sc(Modifiers::CTRL, Key::Tab), Command::NextTab),
+    (sc(CMD_SHIFT, Key::OpenBracket), Command::PrevTab),
+    (sc(CMD_SHIFT, Key::CloseBracket), Command::NextTab),
+    (sc(CMD, Key::Backslash), Command::ToggleSidebar),
     (sc(CMD, Key::W), Command::Close),
     (sc(CMD, Key::Comma), Command::Settings),
     (sc(CMD_ALT, Key::F), Command::Replace),

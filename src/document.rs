@@ -8,6 +8,18 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{TextBuffer, text::CharIndex};
 
+/// File extensions treated as markdown.
+pub(crate) const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd"];
+
+/// Whether `path` has a markdown file extension.
+pub(crate) fn is_markdown(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        MARKDOWN_EXTENSIONS
+            .iter()
+            .any(|m| e.eq_ignore_ascii_case(m))
+    })
+}
+
 #[derive(Debug)]
 pub(crate) struct Document {
     /// Where the document lives on disk. `None` for an untitled document.
@@ -170,7 +182,7 @@ impl TextBuffer for Document {
 /// Write `contents` to `path` without ever leaving a half-written file:
 /// write a temporary file next to it, flush it to disk, then rename it over
 /// the original. Symlinks are followed and existing permissions kept.
-fn write_atomically(path: &Path, contents: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, contents: &[u8]) -> io::Result<()> {
     // Replace the symlink's target, not the symlink itself.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = match target.parent() {

@@ -4,10 +4,13 @@ mod app;
 mod command;
 mod document;
 mod events;
+mod export;
+mod folder;
 mod format;
 mod history;
 mod html;
 mod platform;
+mod preview;
 #[cfg(feature = "screenshot")]
 mod screenshot;
 mod watcher;
@@ -28,37 +31,45 @@ use crate::document::Document;
     name = "md",
     version,
     about,
-    after_help = "Examples:\n  md README.md    open a file\n  md notes.md     new file, created on first save\n  md              start with an empty document"
+    after_help = "Examples:\n  md README.md    open a file\n  md notes.md     new file, created on first save\n  md docs/        browse a folder of markdown files\n  md              start with an empty document"
 )]
 struct Cli {
-    /// Markdown file to open. If it does not exist, an empty document is
-    /// opened and will be created at this path on first save.
-    file: Option<PathBuf>,
+    /// Markdown file or folder to open. A file that does not exist is
+    /// created on first save.
+    path: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     init_logging();
 
-    let doc = match cli.file.map(Document::open_or_new).transpose() {
-        Ok(doc) => doc.unwrap_or_else(Document::untitled),
-        Err(err) => {
-            eprintln!("md: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let mut launch = launch_options_from_env();
+    match cli.path {
+        Some(dir) if dir.is_dir() => launch.folder = Some(dir),
+        Some(file) => match Document::open_or_new(file) {
+            Ok(doc) => launch.document = Some(doc),
+            Err(err) => {
+                eprintln!("md: {err}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => {}
+    }
+    let title = launch
+        .document
+        .as_ref()
+        .map_or_else(|| "md".to_owned(), Document::window_title);
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(doc.window_title())
+            .with_title(title)
             .with_app_id("md")
             .with_inner_size([1000.0, 720.0])
             .with_min_inner_size([400.0, 300.0]),
         ..Default::default()
     };
-    let launch = launch_options_from_env();
     let app_creator: eframe::AppCreator<'_> =
-        Box::new(move |cc| Ok(Box::new(MdApp::new(cc, doc, launch))));
+        Box::new(move |cc| Ok(Box::new(MdApp::new(cc, launch))));
 
     match platform::run("md", options, app_creator) {
         Ok(()) => ExitCode::SUCCESS,
@@ -87,6 +98,7 @@ fn launch_options_from_env() -> LaunchOptions {
             _ => None,
         }),
         find: var("MD_FIND"),
+        ..LaunchOptions::default()
     }
 }
 

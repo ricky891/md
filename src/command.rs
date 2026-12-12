@@ -34,12 +34,25 @@ impl Mode {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Command {
+    /// New untitled document in a new tab.
     New,
     Open,
+    OpenFolder,
     OpenRecent(usize),
     Save,
     SaveAs,
+    ExportHtml,
+    Print,
+    /// Close the current tab (the window, if it is the last one).
     Close,
+    NextTab,
+    PrevTab,
+    ToggleSidebar,
+    // Elsewhere the sidebar's own switcher does this.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    ShowOutline,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    ShowFiles,
     /// Quit the app. Only the macOS menu sends this; elsewhere the window's
     /// Close is the same thing for a single-window app.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
