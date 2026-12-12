@@ -63,12 +63,20 @@ fn main() -> ExitCode {
         .as_ref()
         .map_or_else(|| "md".to_owned(), Document::window_title);
 
+    let viewport = egui::ViewportBuilder::default();
+    // macOS: draw under a transparent title bar so the window buttons sit
+    // inside the app's own header and sidebar.
+    #[cfg(target_os = "macos")]
+    let viewport = viewport
+        .with_fullsize_content_view(true)
+        .with_titlebar_shown(false)
+        .with_title_shown(false);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: viewport
             .with_title(title)
             .with_app_id("md")
             .with_inner_size([1000.0, 720.0])
-            .with_min_inner_size([400.0, 300.0]),
+            .with_min_inner_size([480.0, 320.0]),
         ..Default::default()
     };
     let app_creator: eframe::AppCreator<'_> =
@@ -101,6 +109,7 @@ fn launch_options_from_env() -> LaunchOptions {
             _ => None,
         }),
         find: var("MD_FIND"),
+        sidebar: var("MD_SIDEBAR").map(|v| v != "0" && v != "false"),
         ..LaunchOptions::default()
     }
 }

@@ -82,6 +82,8 @@ pub(crate) fn install(ctx: &egui::Context) {
             .or_default()
             .insert(0, key.to_owned());
     }
+    // Icons (Phosphor), as a fallback font so they mix into ordinary labels.
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
     ctx.set_fonts(fonts);
     log::debug!("fonts ready in {:?}", started.elapsed());
 }

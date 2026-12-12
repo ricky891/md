@@ -1,163 +1,170 @@
-//! Rendering: panels, bars, sidebar, editor, preview, dialogs and overlays.
+//! Rendering: sidebar, header, document panes, find card, dialogs.
+//!
+//! Layout: a full-height sidebar (documents, outline, folder, settings) on
+//! the left; on the right a slim header (title, document menu, mode switch,
+//! find and theme), the editor and/or preview, and a quiet status line.
+//! Controls are frameless icons that only show a fill on hover; floating
+//! things (find, dialogs, menus) are rounded cards with a soft shadow.
 
-use eframe::egui::{self, Color32, Key, RichText, TextStyle, ThemePreference, text::CCursor};
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{
+    self, Align, Align2, Color32, Frame, Key, Layout, Margin, PointerButton, RichText, Sense,
+    TextStyle, TextWrapMode, ThemePreference, Vec2, ViewportCommand, WidgetText, text::CCursor,
+    vec2,
+};
 use egui_commonmark::CommonMarkViewer;
+use egui_phosphor::regular as icon;
 
 use super::find;
 use super::keymap::hint;
-use super::prefs::ZOOM_RANGE;
 use super::scroll::ScrollInfo;
 use super::tab::Tab;
-use super::{MdApp, Pending, SidebarView};
+use super::{MdApp, Pending};
 use crate::command::{Command, Mode};
 use crate::folder::Node;
 use crate::format::Fmt;
 use crate::platform;
 use crate::preview::{FrontMatter, Heading};
+use crate::theme::{CARD_RADIUS, Palette, RADIUS};
 
-/// Average adult silent reading speed, for the status bar estimate.
+/// Average adult silent reading speed, for the status line estimate.
 const WORDS_PER_MINUTE: usize = 230;
 /// Readable line length for the centered preview in View mode.
-const PREVIEW_MAX_WIDTH: f32 = 820.0;
+const PREVIEW_MAX_WIDTH: f32 = 760.0;
+/// Height of the header and the sidebar's top row. On macOS the window
+/// buttons sit in this strip, vertically centred.
+const HEADER_HEIGHT: f32 = 32.0;
+/// Room for the macOS window buttons at the left of the top strip.
+const WINDOW_BUTTONS: f32 = if cfg!(target_os = "macos") { 72.0 } else { 0.0 };
+const ICON_SIZE: f32 = 16.0;
+const ROW_HEIGHT: f32 = 28.0;
+/// Zoom levels offered in Settings (the shortcuts step by 10%).
+const ZOOM_PRESETS: &[f32] = &[0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
 impl MdApp {
-    /// Toolbars, sidebar, status bar, and the editor/preview for the mode.
+    /// Sidebar, header, status line and the document panes.
     pub(super) fn show_panels(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        egui::Panel::top("toolbar").show(ui, |ui| {
-            ui.add_space(2.0);
-            self.toolbar(ui);
-            self.tab_bar(ui);
-            if self.prefs.show_format_bar
-                && let Some(cmd) = format_bar(self.tab(), ui)
-            {
-                self.run(&ctx, cmd);
-            }
-            find_bar(self.tab_mut(), ui);
-            self.banners(ui);
-            ui.add_space(2.0);
-        });
-        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        let p = Palette::of(ui);
         if self.prefs.sidebar_open {
             egui::Panel::left("sidebar")
                 .resizable(true)
-                .default_size(220.0)
-                .size_range(140.0..=480.0)
+                .default_size(260.0)
+                .size_range(200.0..=440.0)
+                .show_separator_line(false)
+                .frame(
+                    Frame::new()
+                        .fill(p.sidebar)
+                        .inner_margin(Margin::symmetric(8, 0)),
+                )
                 .show(ui, |ui| self.sidebar(ui));
         }
+        egui::Panel::top("header")
+            .exact_size(HEADER_HEIGHT + 8.0)
+            .show_separator_line(false)
+            .frame(
+                Frame::new()
+                    .fill(p.bg)
+                    .inner_margin(Margin::symmetric(10, 0)),
+            )
+            .show(ui, |ui| self.header(ui));
+        egui::Panel::bottom("status")
+            .show_separator_line(false)
+            .frame(
+                Frame::new()
+                    .fill(p.bg)
+                    .inner_margin(Margin::symmetric(14, 4)),
+            )
+            .show(ui, |ui| self.status_bar(ui));
 
-        let tab = self.tab_mut();
-        match tab.mode {
-            Mode::View => {
-                egui::CentralPanel::default().show(ui, |ui| preview(tab, ui, true));
-            }
-            Mode::Edit => {
-                egui::CentralPanel::default().show(ui, |ui| editor(tab, ui));
-            }
-            Mode::Split => {
-                let half = ui.available_width() / 2.0;
-                egui::Panel::left(("editor_panel", tab.id))
-                    .resizable(true)
-                    .default_size(half)
-                    .size_range(200.0..=(ui.available_width() - 200.0).max(200.0))
-                    .show(ui, |ui| editor(tab, ui));
-                egui::CentralPanel::default().show(ui, |ui| preview(tab, ui, false));
-            }
+        let show_format_bar = self.prefs.show_format_bar;
+        let mut cmd = None;
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(p.bg))
+            .show(ui, |ui| {
+                self.content_rect = ui.max_rect();
+                self.banners(ui);
+                let tab = self.tab_mut();
+                match tab.mode {
+                    Mode::View => preview(tab, ui, true),
+                    Mode::Edit => cmd = editor_pane(tab, ui, show_format_bar, true),
+                    Mode::Split => {
+                        let half = ui.available_width() / 2.0;
+                        egui::Panel::left(("editor_panel", tab.id))
+                            .resizable(true)
+                            .default_size(half)
+                            .size_range(240.0..=(ui.available_width() - 240.0).max(240.0))
+                            .frame(Frame::new().fill(p.bg))
+                            .show(ui, |ui| cmd = editor_pane(tab, ui, show_format_bar, false));
+                        preview(tab, ui, false);
+                    }
+                }
+            });
+        if let Some(cmd) = cmd {
+            self.run(&ctx, cmd);
         }
     }
 
-    /// Windows and overlays drawn above the panels.
+    /// Floating cards and dialogs drawn above the panels.
     pub(super) fn show_overlays(&mut self, ctx: &egui::Context) {
+        self.find_card(ctx);
         self.settings_window(ctx);
         self.confirm_dialog(ctx);
         drop_overlay(ctx);
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        let mut cmd = None;
-        let item = |ui: &mut egui::Ui, label: &str, c: Command, out: &mut Option<Command>| {
-            if ui
-                .add(egui::Button::new(label).shortcut_text(hint(&ctx, c)))
-                .clicked()
-            {
-                *out = Some(c);
-            }
-        };
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(self.prefs.sidebar_open, "☰")
-                .on_hover_text(format!("Sidebar ({})", hint(&ctx, Command::ToggleSidebar)))
-                .clicked()
-            {
-                cmd = Some(Command::ToggleSidebar);
-            }
-            ui.menu_button("File", |ui| {
-                item(ui, "New Tab", Command::New, &mut cmd);
-                item(ui, "Open…", Command::Open, &mut cmd);
-                item(ui, "Open Folder…", Command::OpenFolder, &mut cmd);
-                ui.add_enabled_ui(!self.prefs.recent.is_empty(), |ui| {
-                    ui.menu_button("Open Recent", |ui| {
-                        for (i, path) in self.prefs.recent.iter().enumerate() {
-                            let name = path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            if ui
-                                .button(name)
-                                .on_hover_text(path.display().to_string())
-                                .clicked()
-                            {
-                                cmd = Some(Command::OpenRecent(i));
-                            }
-                        }
-                        ui.separator();
-                        if ui.button("Clear Menu").clicked() {
-                            self.prefs.recent.clear();
-                            platform::clear_recent();
-                        }
-                    });
-                });
-                ui.separator();
-                item(ui, "Save", Command::Save, &mut cmd);
-                item(ui, "Save As…", Command::SaveAs, &mut cmd);
-                item(ui, "Export as HTML…", Command::ExportHtml, &mut cmd);
-                item(ui, "Print…", Command::Print, &mut cmd);
-                ui.separator();
-                item(ui, "Find…", Command::Find, &mut cmd);
-                item(ui, "Find and Replace…", Command::Replace, &mut cmd);
-                ui.separator();
-                item(ui, "Close Tab", Command::Close, &mut cmd);
-            });
-            if ui
-                .button("Settings")
-                .on_hover_text(hint(&ctx, Command::Settings))
-                .clicked()
-            {
-                self.settings_open = !self.settings_open;
-            }
-            ui.separator();
+    // ----- header ----------------------------------------------------------------
 
-            let current = self.tab().mode;
-            for (mode, label) in [
-                (Mode::View, "View"),
-                (Mode::Edit, "Edit"),
-                (Mode::Split, "Split"),
-            ] {
-                if ui
-                    .selectable_label(current == mode, label)
-                    .on_hover_text(hint(&ctx, Command::SetMode(mode)))
-                    .clicked()
+    fn header(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        window_drag_area(ui, "header");
+        let mut cmd = None;
+        ui.horizontal_centered(|ui| {
+            if !self.prefs.sidebar_open {
+                ui.add_space(WINDOW_BUTTONS);
+                if icon_button(
+                    ui,
+                    icon::SIDEBAR_SIMPLE,
+                    "Show sidebar",
+                    &ctx,
+                    Command::ToggleSidebar,
+                )
+                .clicked()
                 {
-                    cmd = Some(Command::SetMode(mode));
+                    cmd = Some(Command::ToggleSidebar);
                 }
             }
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let tab = self.tab();
-                let resp = ui.label(RichText::new(tab.title()).strong());
-                if let Some(p) = tab.doc.path() {
-                    resp.on_hover_text(p.display().to_string());
+            let tab = self.tab();
+            let title = ui.label(RichText::new(tab.doc.file_name()).strong());
+            if let Some(path) = tab.doc.path() {
+                title.on_hover_text(path.display().to_string());
+            }
+            if tab.doc.is_dirty() {
+                unsaved_dot(ui).on_hover_text("Unsaved changes");
+            }
+            ui.menu_button(RichText::new(icon::DOTS_THREE).size(ICON_SIZE), |ui| {
+                self.document_menu(ui, &mut cmd);
+            })
+            .response
+            .on_hover_text("Document");
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (theme_icon, theme_tip) = if ui.visuals().dark_mode {
+                    (icon::SUN, "Light mode")
+                } else {
+                    (icon::MOON, "Dark mode")
+                };
+                if icon_button(ui, theme_icon, theme_tip, &ctx, Command::ToggleTheme).clicked() {
+                    cmd = Some(Command::ToggleTheme);
+                }
+                if icon_button(ui, icon::MAGNIFYING_GLASS, "Find", &ctx, Command::Find).clicked() {
+                    cmd = Some(Command::Find);
+                }
+                ui.add_space(4.0);
+                if let Some(mode) = mode_switch(ui, self.tab().mode, &ctx) {
+                    cmd = Some(Command::SetMode(mode));
                 }
             });
         });
@@ -166,50 +173,161 @@ impl MdApp {
         }
     }
 
-    /// One tab per open document; hidden when only one is open.
-    fn tab_bar(&mut self, ui: &mut egui::Ui) {
-        if self.tabs.len() < 2 {
+    /// File actions, behind the "⋯" next to the title.
+    fn document_menu(&mut self, ui: &mut egui::Ui, cmd: &mut Option<Command>) {
+        let ctx = ui.ctx().clone();
+        let item =
+            |ui: &mut egui::Ui, glyph: &str, label: &str, c: Command, out: &mut Option<Command>| {
+                let text = format!("{glyph}  {label}");
+                if ui
+                    .add(egui::Button::new(text).shortcut_text(hint(&ctx, c)))
+                    .clicked()
+                {
+                    *out = Some(c);
+                    ui.close();
+                }
+            };
+        item(ui, icon::FILE_PLUS, "New", Command::New, cmd);
+        item(ui, icon::FOLDER_OPEN, "Open…", Command::Open, cmd);
+        item(ui, icon::FOLDER, "Open Folder…", Command::OpenFolder, cmd);
+        ui.add_enabled_ui(!self.prefs.recent.is_empty(), |ui| {
+            ui.menu_button(
+                format!("{}  Open Recent", icon::CLOCK_COUNTER_CLOCKWISE),
+                |ui| {
+                    for (i, path) in self.prefs.recent.iter().enumerate() {
+                        if ui
+                            .button(file_name(path))
+                            .on_hover_text(path.display().to_string())
+                            .clicked()
+                        {
+                            *cmd = Some(Command::OpenRecent(i));
+                        }
+                    }
+                    ui.separator();
+                    if ui.button("Clear Menu").clicked() {
+                        self.prefs.recent.clear();
+                        platform::clear_recent();
+                    }
+                },
+            );
+        });
+        ui.separator();
+        item(ui, icon::FLOPPY_DISK, "Save", Command::Save, cmd);
+        item(ui, icon::FLOPPY_DISK_BACK, "Save As…", Command::SaveAs, cmd);
+        item(
+            ui,
+            icon::EXPORT,
+            "Export as HTML…",
+            Command::ExportHtml,
+            cmd,
+        );
+        item(ui, icon::PRINTER, "Print…", Command::Print, cmd);
+        ui.separator();
+        item(ui, icon::MAGNIFYING_GLASS, "Find…", Command::Find, cmd);
+        item(ui, icon::SWAP, "Find and Replace…", Command::Replace, cmd);
+        ui.separator();
+        item(ui, icon::X, "Close", Command::Close, cmd);
+    }
+
+    // ----- sidebar -------------------------------------------------------------------
+
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let mut cmd = None;
+
+        // Top strip: room for the window buttons, then actions on the right.
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), HEADER_HEIGHT + 8.0),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                window_drag_area(ui, "sidebar_top");
+                if icon_button(
+                    ui,
+                    icon::SIDEBAR_SIMPLE,
+                    "Hide sidebar",
+                    &ctx,
+                    Command::ToggleSidebar,
+                )
+                .clicked()
+                {
+                    cmd = Some(Command::ToggleSidebar);
+                }
+                if icon_button(ui, icon::NOTE_PENCIL, "New document", &ctx, Command::New).clicked()
+                {
+                    cmd = Some(Command::New);
+                }
+            },
+        );
+
+        egui::Panel::bottom("sidebar_footer")
+            .show_separator_line(false)
+            .frame(Frame::new().inner_margin(Margin::symmetric(0, 8)))
+            .show(ui, |ui| {
+                let open = self.settings_open;
+                if row(ui, "Settings", Some(icon::GEAR_SIX), open, 0.0)
+                    .on_hover_text(hint(&ctx, Command::Settings))
+                    .clicked()
+                {
+                    self.settings_open = !open;
+                }
+            });
+
+        egui::ScrollArea::vertical()
+            .id_salt("sidebar_scroll")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                self.documents_section(ui);
+                self.outline_section(ui);
+                if let Some(c) = self.files_section(ui) {
+                    cmd = Some(c);
+                }
+            });
+
+        if let Some(c) = cmd {
+            self.run(&ctx, c);
+        }
+    }
+
+    fn documents_section(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if !section_header(ui, "Documents", &mut self.prefs.sections.documents) {
             return;
         }
-        let ctx = ui.ctx().clone();
         let (mut select, mut close) = (None, None);
-        egui::ScrollArea::horizontal()
-            .id_salt("tab_bar")
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for (i, tab) in self.tabs.iter().enumerate() {
-                        let active = i == self.active;
-                        let frame = egui::Frame::new()
-                            .fill(if active {
-                                ui.visuals().selection.bg_fill.gamma_multiply(0.35)
-                            } else {
-                                Color32::TRANSPARENT
-                            })
-                            .corner_radius(4.0)
-                            .inner_margin(egui::Margin::symmetric(6, 2));
-                        frame.show(ui, |ui| {
-                            let label = ui.selectable_label(active, tab.title());
-                            let label = match tab.doc.path() {
-                                Some(p) => label.on_hover_text(p.display().to_string()),
-                                None => label,
-                            };
-                            if label.clicked() {
-                                select = Some(i);
-                            }
-                            if label.middle_clicked() {
-                                close = Some(tab.id);
-                            }
-                            if ui
-                                .small_button("×")
-                                .on_hover_text(format!("Close ({})", hint(&ctx, Command::Close)))
-                                .clicked()
-                            {
-                                close = Some(tab.id);
-                            }
-                        });
-                    }
-                });
-            });
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let selected = i == self.active;
+            let resp = row(ui, &tab.doc.file_name(), None, selected, 0.0);
+            let resp = match tab.doc.path() {
+                Some(p) => resp.on_hover_text(p.display().to_string()),
+                None => resp,
+            };
+            if resp.clicked() {
+                select = Some(i);
+            }
+            if resp.middle_clicked() {
+                close = Some(tab.id);
+            }
+            // Trailing: close button on hover, otherwise the unsaved dot.
+            let trailing = egui::Rect::from_center_size(
+                resp.rect.right_center() - vec2(14.0, 0.0),
+                Vec2::splat(20.0),
+            );
+            if ui.rect_contains_pointer(resp.rect) {
+                let x = ui.put(
+                    trailing,
+                    egui::Button::new(RichText::new(icon::X).size(13.0)).frame(false),
+                );
+                if x.on_hover_text(format!("Close ({})", hint(&ctx, Command::Close)))
+                    .clicked()
+                {
+                    close = Some(tab.id);
+                }
+            } else if tab.doc.is_dirty() {
+                let accent = Palette::of(ui).accent;
+                ui.painter().circle_filled(trailing.center(), 3.5, accent);
+            }
+        }
         if let Some(i) = select {
             self.active = i;
         }
@@ -218,48 +336,62 @@ impl MdApp {
         }
     }
 
-    fn sidebar(&mut self, ui: &mut egui::Ui) {
+    fn outline_section(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.sidebar_view, SidebarView::Outline, "Outline");
-            ui.selectable_value(&mut self.sidebar_view, SidebarView::Files, "Files");
-        });
-        ui.separator();
-        egui::ScrollArea::vertical()
-            .id_salt("sidebar_scroll")
-            .auto_shrink(false)
-            .show(ui, |ui| match self.sidebar_view {
-                SidebarView::Outline => {
-                    let outline = self.tab().rendered().outline.clone();
-                    if outline.is_empty() {
-                        ui.weak("No headings in this document.");
-                    }
-                    if let Some(heading) = outline_list(ui, &outline) {
-                        self.tab_mut().jump_to(&ctx, &heading);
-                    }
-                }
-                SidebarView::Files => {
-                    let Some(folder) = &self.folder else {
-                        ui.weak("No folder open.");
-                        ui.add_space(4.0);
-                        if ui.button("Open Folder…").clicked() {
-                            self.run(&ctx, Command::OpenFolder);
-                        }
-                        return;
-                    };
-                    ui.strong(folder.name())
-                        .on_hover_text(folder.root.display().to_string());
-                    if folder.tree.is_empty() {
-                        ui.weak("No markdown files here.");
-                    }
-                    let active = self.tab().doc.path().and_then(|p| p.canonicalize().ok());
-                    if let Some(path) = file_tree(ui, &folder.tree, active.as_deref()) {
-                        self.open_path(&ctx, &path);
-                    }
-                }
-            });
+        ui.add_space(10.0);
+        if !section_header(ui, "Outline", &mut self.prefs.sections.outline) {
+            return;
+        }
+        let outline = self.tab().rendered().outline.clone();
+        if outline.is_empty() {
+            hint_text(ui, "No headings yet");
+            return;
+        }
+        let min_level = outline.iter().map(|h| h.level).min().unwrap_or(1);
+        let mut clicked: Option<Heading> = None;
+        for heading in &outline {
+            let indent = f32::from(heading.level - min_level) * 14.0;
+            if row(ui, &heading.title, None, false, indent)
+                .on_hover_text(&heading.title)
+                .clicked()
+            {
+                clicked = Some(heading.clone());
+            }
+        }
+        if let Some(heading) = clicked {
+            self.tab_mut().jump_to(&ctx, &heading);
+        }
     }
+
+    fn files_section(&mut self, ui: &mut egui::Ui) -> Option<Command> {
+        ui.add_space(10.0);
+        let title = self
+            .folder
+            .as_ref()
+            .map_or_else(|| "Folder".to_owned(), super::Folder::name);
+        if !section_header(ui, &title, &mut self.prefs.sections.files) {
+            return None;
+        }
+        let Some(folder) = &self.folder else {
+            return row(ui, "Open folder…", Some(icon::FOLDER_PLUS), false, 0.0)
+                .on_hover_text(hint(ui.ctx(), Command::OpenFolder))
+                .clicked()
+                .then_some(Command::OpenFolder);
+        };
+        if folder.tree.is_empty() {
+            hint_text(ui, "No markdown files here");
+            return None;
+        }
+        let active = self.tab().doc.path().and_then(|p| p.canonicalize().ok());
+        let clicked = file_tree(ui, &folder.tree, active.as_deref(), 0.0);
+        if let Some(path) = clicked {
+            let ctx = ui.ctx().clone();
+            self.open_path(&ctx, &path);
+        }
+        None
+    }
+
+    // ----- status line -----------------------------------------------------------
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -278,57 +410,72 @@ impl MdApp {
             parts.push(format!("{} min read", words.div_ceil(WORDS_PER_MINUTE)));
         }
         if tab.doc.path().is_some() && !tab.doc.exists_on_disk() {
-            parts.push("new file, not saved yet".to_owned());
+            parts.push("new file".to_owned());
         }
         if self.prefs.auto_save {
-            parts.push("auto-save on".to_owned());
+            parts.push("auto-save".to_owned());
         }
 
         ui.horizontal(|ui| {
-            ui.weak(parts.join(" · "));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(parts.join("  ·  ")).small().weak());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let zoom = (ctx.zoom_factor() * 100.0).round();
                 if (zoom - 100.0).abs() > f32::EPSILON
                     && ui
-                        .small_button(format!("{zoom}%"))
+                        .add(egui::Button::new(RichText::new(format!("{zoom}%")).small()))
                         .on_hover_text(format!("Reset zoom ({})", hint(&ctx, Command::ZoomReset)))
                         .clicked()
                 {
                     ctx.set_zoom_factor(1.0);
                 }
-                ui.weak(format!(
-                    "{} find · {} save",
-                    hint(&ctx, Command::Find),
-                    hint(&ctx, Command::Save),
-                ));
             });
         });
     }
 
+    // ----- banners -----------------------------------------------------------------
+
     fn banners(&mut self, ui: &mut egui::Ui) {
-        if let Some(err) = &self.error {
+        let p = Palette::of(ui);
+        let banner =
+            |ui: &mut egui::Ui, glyph: &str, color: Color32, add: &mut dyn FnMut(&mut egui::Ui)| {
+                Frame::new()
+                    .fill(p.card)
+                    .stroke(egui::Stroke::new(1.0, p.border))
+                    .corner_radius(RADIUS)
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .outer_margin(Margin::symmetric(16, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(glyph).color(color).size(ICON_SIZE));
+                            add(ui);
+                        });
+                    });
+            };
+        if let Some(err) = self.error.clone() {
             let mut dismiss = false;
-            ui.horizontal(|ui| {
-                ui.colored_label(ui.visuals().error_fg_color, err);
-                dismiss = ui.small_button("Dismiss").clicked();
-            });
+            banner(
+                ui,
+                icon::WARNING_CIRCLE,
+                ui.visuals().error_fg_color,
+                &mut |ui| {
+                    ui.label(&err);
+                    dismiss = ui.button("Dismiss").clicked();
+                },
+            );
             if dismiss {
                 self.error = None;
             }
         }
-        let tab = self.tab_mut();
-        if tab.conflict.is_some() {
+        if self.tab().conflict.is_some() {
             let (mut reload, mut keep) = (false, false);
-            ui.horizontal(|ui| {
-                ui.colored_label(
-                    ui.visuals().warn_fg_color,
-                    "The file changed on disk and you have unsaved edits.",
-                );
-                reload = ui.small_button("Reload from disk").clicked();
-                keep = ui.small_button("Keep mine").clicked();
+            banner(ui, icon::WARNING, ui.visuals().warn_fg_color, &mut |ui| {
+                ui.label("This file changed on disk while you have unsaved edits.");
+                reload = ui.button("Reload from disk").clicked();
+                keep = ui.button("Keep mine").clicked();
             });
+            let ctx = ui.ctx().clone();
+            let tab = self.tab_mut();
             if let Some(disk) = (reload || keep).then(|| tab.conflict.take()).flatten() {
-                let ctx = ui.ctx().clone();
                 let sel = tab.editor_sel(&ctx);
                 tab.doc.accept_disk(disk.clone());
                 if reload {
@@ -346,73 +493,128 @@ impl MdApp {
         }
     }
 
-    fn settings_window(&mut self, ctx: &egui::Context) {
-        let mut open = self.settings_open;
-        let mut cmd = None;
-        egui::Window::new("Settings")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+    // ----- find card ---------------------------------------------------------------
+
+    fn find_card(&mut self, ctx: &egui::Context) {
+        if !self.tab().find.open || !self.content_rect.is_positive() {
+            return;
+        }
+        let pos = self.content_rect.right_top() + vec2(-16.0, 8.0);
+        egui::Area::new(egui::Id::unique("find_card"))
+            .order(egui::Order::Foreground)
+            .pivot(Align2::RIGHT_TOP)
+            .fixed_pos(pos)
             .show(ctx, |ui| {
-                ui.set_min_width(280.0);
-                ui.strong("Appearance");
-                let mut pref = ctx.options(|o| o.theme_preference);
+                card(ui).show(ui, |ui| {
+                    ui.set_width(400.0);
+                    find_rows(self.tab_mut(), ui);
+                });
+            });
+    }
+
+    // ----- settings ---------------------------------------------------------------
+
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut cmd = None;
+        let mut close = false;
+        let modal = egui::Modal::new(egui::Id::unique("settings"))
+            .frame(card_frame(ctx).inner_margin(Margin::same(20)))
+            .show(ctx, |ui| {
+                ui.set_width(360.0);
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut pref, ThemePreference::System, "System");
-                    ui.radio_value(&mut pref, ThemePreference::Light, "Light");
-                    ui.radio_value(&mut pref, ThemePreference::Dark, "Dark");
+                    ui.label(RichText::new("Settings").strong().size(17.0));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(egui::Button::new(RichText::new(icon::X).size(ICON_SIZE)))
+                            .on_hover_text("Close  Esc")
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+
+                settings_heading(ui, "Appearance");
+                let mut pref = ctx.options(|o| o.theme_preference);
+                settings_row(ui, "Theme", |ui| {
+                    for (value, label) in [
+                        (ThemePreference::Dark, "Dark"),
+                        (ThemePreference::Light, "Light"),
+                        (ThemePreference::System, "System"),
+                    ] {
+                        ui.selectable_value(&mut pref, value, label);
+                    }
                 });
                 if pref != ctx.options(|o| o.theme_preference) {
                     cmd = Some(Command::SetTheme(pref));
                 }
-                ui.weak(format!(
-                    "{} toggles light/dark at any time.",
-                    hint(ctx, Command::ToggleTheme)
-                ));
-
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label("Zoom");
-                    let mut zoom = ctx.zoom_factor();
-                    let slider = egui::Slider::new(&mut zoom, ZOOM_RANGE)
-                        .step_by(0.1)
-                        .custom_formatter(|z, _| format!("{:.0}%", z * 100.0));
-                    if ui.add(slider).changed() {
-                        ctx.set_zoom_factor(zoom);
-                    }
-                    if ui.small_button("Reset").clicked() {
-                        cmd = Some(Command::ZoomReset);
-                    }
+                // Presets, not a slider: zoom rescales the whole window, so
+                // a slider would move away from the pointer mid-drag.
+                settings_row(ui, "Zoom", |ui| {
+                    let current = ctx.zoom_factor();
+                    let percent = |z: f32| format!("{:.0}%", z * 100.0);
+                    egui::ComboBox::from_id_salt("zoom")
+                        .selected_text(percent(current))
+                        .width(80.0)
+                        .show_ui(ui, |ui| {
+                            for &z in ZOOM_PRESETS {
+                                let selected = (z - current).abs() < 0.01;
+                                if ui.selectable_label(selected, percent(z)).clicked() {
+                                    ctx.set_zoom_factor(z);
+                                }
+                            }
+                        });
                 });
 
-                ui.add_space(8.0);
-                ui.strong("Editor");
-                ui.checkbox(&mut self.prefs.show_format_bar, "Show formatting toolbar");
-                ui.checkbox(
-                    &mut self.prefs.smart_lists,
-                    "Continue lists on Enter, indent with Tab",
+                ui.add_space(10.0);
+                settings_heading(ui, "Editor");
+                toggle_row(
+                    ui,
+                    "Formatting toolbar",
+                    None,
+                    &mut self.prefs.show_format_bar,
                 );
-                ui.checkbox(&mut self.prefs.sync_scroll, "Sync scrolling in Split view");
+                toggle_row(
+                    ui,
+                    "Smart lists",
+                    Some("Enter continues a list; Tab indents it."),
+                    &mut self.prefs.smart_lists,
+                );
+                toggle_row(
+                    ui,
+                    "Sync scrolling",
+                    Some("Keep the editor and preview aligned in Split view."),
+                    &mut self.prefs.sync_scroll,
+                );
 
-                ui.add_space(8.0);
-                ui.strong("Files");
-                ui.checkbox(&mut self.prefs.auto_save, "Save changes automatically")
-                    .on_hover_text(
-                        "Documents that already have a file are saved a second after you \
-                         stop typing, and when md loses focus.",
-                    );
-                ui.checkbox(
+                ui.add_space(10.0);
+                settings_heading(ui, "Files");
+                toggle_row(
+                    ui,
+                    "Auto-save",
+                    Some("Save a second after you stop typing."),
+                    &mut self.prefs.auto_save,
+                );
+                toggle_row(
+                    ui,
+                    "Reopen last session",
+                    Some("When md starts without a file or folder."),
                     &mut self.prefs.restore_session,
-                    "Reopen documents from last time",
-                )
-                .on_hover_text("When md starts without a file or folder to open.");
+                );
             });
-        self.settings_open = open;
+        if close || modal.should_close() {
+            self.settings_open = false;
+        }
         if let Some(cmd) = cmd {
             self.run(ctx, cmd);
         }
     }
+
+    // ----- unsaved-changes dialog ------------------------------------------------------
 
     fn confirm_dialog(&mut self, ctx: &egui::Context) {
         #[derive(Clone, Copy)]
@@ -445,53 +647,53 @@ impl MdApp {
             .count();
 
         let mut choice = None;
-        egui::Modal::new(egui::Id::unique("unsaved_changes")).show(ctx, |ui| {
-            ui.set_width(380.0);
-            ui.label(
-                RichText::new(format!(
-                    "Do you want to save the changes you made to “{name}”?"
-                ))
-                .strong(),
-            );
-            ui.add_space(4.0);
-            ui.weak("Your changes will be lost if you don't save them.");
-            if pending == Pending::Quit && others > 0 {
-                ui.weak(format!(
-                    "{others} other document{} also {} unsaved changes.",
-                    if others == 1 { "" } else { "s" },
-                    if others == 1 { "has" } else { "have" },
-                ));
-            }
-            ui.add_space(12.0);
-            // Destructive option on the left; Cancel and the default (Save)
-            // on the right, as in standard save dialogs.
-            ui.horizontal(|ui| {
-                if ui.button("Don't Save").clicked() {
-                    choice = Some(Choice::Discard);
+        egui::Modal::new(egui::Id::unique("unsaved_changes"))
+            .frame(card_frame(ctx))
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.label(
+                    RichText::new(format!("Save changes to “{name}”?"))
+                        .strong()
+                        .size(16.0),
+                );
+                ui.add_space(4.0);
+                ui.label(RichText::new("Your changes will be lost if you don't save them.").weak());
+                if pending == Pending::Quit && others > 0 {
+                    ui.label(
+                        RichText::new(format!(
+                            "{others} other document{} also {} unsaved changes.",
+                            if others == 1 { "" } else { "s" },
+                            if others == 1 { "has" } else { "have" },
+                        ))
+                        .weak(),
+                    );
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let save = egui::Button::new(
-                        RichText::new("Save").color(ui.visuals().selection.stroke.color),
-                    )
-                    .fill(ui.visuals().selection.bg_fill);
-                    if ui.add(save).clicked() {
-                        choice = Some(Choice::Save);
+                ui.add_space(14.0);
+                // Destructive option on the left; Cancel and the default
+                // (Save) on the right, as in standard save dialogs.
+                ui.horizontal(|ui| {
+                    if secondary_button(ui, "Don't Save").clicked() {
+                        choice = Some(Choice::Discard);
                     }
-                    if ui.button("Cancel").clicked() {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, "Save").clicked() {
+                            choice = Some(Choice::Save);
+                        }
+                        if secondary_button(ui, "Cancel").clicked() {
+                            choice = Some(Choice::Cancel);
+                        }
+                    });
+                });
+                ui.input(|i| {
+                    if i.key_pressed(Key::Enter) {
+                        choice = Some(Choice::Save);
+                    } else if i.key_pressed(Key::Escape) {
                         choice = Some(Choice::Cancel);
+                    } else if i.modifiers.command && i.key_pressed(Key::D) {
+                        choice = Some(Choice::Discard); // Cmd+D: macOS convention
                     }
                 });
             });
-            ui.input(|i| {
-                if i.key_pressed(Key::Enter) {
-                    choice = Some(Choice::Save);
-                } else if i.key_pressed(Key::Escape) {
-                    choice = Some(Choice::Cancel);
-                } else if i.modifiers.command && i.key_pressed(Key::D) {
-                    choice = Some(Choice::Discard); // Cmd+D: macOS convention
-                }
-            });
-        });
 
         let id = self.tabs[index].id;
         let closing_tab = matches!(pending, Pending::CloseTab(_));
@@ -521,232 +723,266 @@ impl MdApp {
     }
 }
 
-/// Formatting buttons shown above the editor (Edit and Split modes).
-fn format_bar(tab: &Tab, ui: &mut egui::Ui) -> Option<Command> {
-    if !tab.mode.shows_editor() {
-        return None;
+// ----- building blocks --------------------------------------------------------------
+
+/// Empty space here drags the window; a double-click zooms it.
+fn window_drag_area(ui: &mut egui::Ui, salt: &str) {
+    let resp = ui.interact(
+        ui.max_rect(),
+        ui.scope_id().with(salt),
+        Sense::click_and_drag(),
+    );
+    if resp.drag_started_by(PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
-    let ctx = ui.ctx().clone();
-    let mut cmd = None;
-    let tip = |label: &str, c: Command| match hint(&ctx, c) {
-        h if h.is_empty() => label.to_owned(),
-        h => format!("{label} ({h})"),
-    };
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for (enabled, glyph, label, c) in [
-            (tab.history.can_undo(), "⟲", "Undo", Command::Undo),
-            (tab.history.can_redo(), "⟳", "Redo", Command::Redo),
-        ] {
-            if ui
-                .add_enabled(enabled, egui::Button::new(glyph))
-                .on_hover_text(tip(label, c))
-                .clicked()
-            {
-                cmd = Some(c);
-            }
-        }
-        ui.separator();
-        ui.menu_button("¶ Heading", |ui| {
-            for (level, size) in [
-                (1, 22.0),
-                (2, 19.0),
-                (3, 17.0),
-                (4, 15.0),
-                (5, 14.0),
-                (6, 13.0),
-            ] {
-                let text = RichText::new(format!("Heading {level}"))
-                    .size(size)
-                    .strong();
-                if ui.button(text).clicked() {
-                    cmd = Some(Command::Format(Fmt::Heading(level)));
-                }
-            }
-            ui.separator();
-            if ui.button("Paragraph").clicked() {
-                cmd = Some(Command::Format(Fmt::Heading(0)));
-            }
-        })
-        .response
-        .on_hover_text("Heading level");
-        ui.separator();
-        let groups: [&[(Fmt, RichText)]; 4] = [
-            &[
-                (Fmt::Bold, RichText::new("B").strong()),
-                (Fmt::Italic, RichText::new("I").italics()),
-                (Fmt::Strike, RichText::new("S").strikethrough()),
-                (Fmt::Code, RichText::new("</>").monospace()),
-            ],
-            &[
-                (Fmt::Link, RichText::new("🔗")),
-                (Fmt::Image, RichText::new("🖼")),
-            ],
-            &[
-                (Fmt::BulletList, RichText::new("•")),
-                (Fmt::NumberedList, RichText::new("1.")),
-                (Fmt::TaskList, RichText::new("☑")),
-                (Fmt::Quote, RichText::new("“")),
-            ],
-            &[
-                (Fmt::CodeBlock, RichText::new("{ }").monospace()),
-                (Fmt::Table, RichText::new("⊞")),
-                (Fmt::Rule, RichText::new("—")),
-                (Fmt::Footnote, RichText::new("[^]").monospace()),
-            ],
-        ];
-        for (g, group) in groups.iter().enumerate() {
-            if g > 0 {
-                ui.separator();
-            }
-            for (fmt, glyph) in *group {
-                let c = Command::Format(*fmt);
-                if ui
-                    .button(glyph.clone())
-                    .on_hover_text(tip(fmt.label(), c))
-                    .clicked()
-                {
-                    cmd = Some(c);
-                }
-            }
-        }
-    });
-    cmd
+    if resp.double_clicked() {
+        let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+        ui.ctx()
+            .send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+    }
 }
 
-fn find_bar(tab: &mut Tab, ui: &mut egui::Ui) {
-    if !tab.find.open {
-        return;
-    }
-    let ctx = ui.ctx().clone();
-    let (count, active) = if tab.mode.shows_editor() {
-        (tab.find.matches().len(), Some(tab.find.active()))
+/// A frameless icon button with a tooltip naming it and its shortcut.
+fn icon_button(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    label: &str,
+    ctx: &egui::Context,
+    cmd: Command,
+) -> egui::Response {
+    let shortcut = hint(ctx, cmd);
+    let tip = if shortcut.is_empty() {
+        label.to_owned()
     } else {
-        (
-            tab.md_cache.search_ranges(&tab.preview_id).len(),
-            tab.md_cache.active_match(&tab.preview_id),
-        )
+        format!("{label}  {shortcut}")
     };
-    let mut step = 0isize;
-    let label_width = ui.horizontal(|ui| {
-        let label = ui.label("Find");
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut tab.find.query)
-                .id_salt(("find_query", tab.id))
-                .hint_text("Search…")
-                .desired_width(240.0),
-        );
-        if std::mem::take(&mut tab.find.focus) {
-            resp.request_focus();
-        }
-        if resp.changed() {
-            tab.find.scroll_editor = true;
-        }
-        if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-            step = if ui.input(|i| i.modifiers.shift) {
-                -1
-            } else {
-                1
-            };
-            resp.request_focus();
-        }
-        let summary = match (count, active) {
-            (0, _) if tab.find.query.is_empty() => String::new(),
-            (0, _) => "No matches".to_owned(),
-            (n, Some(a)) => format!("{} of {n}", a + 1),
-            (n, None) => format!("{n} matches"),
+    ui.add(egui::Button::new(RichText::new(glyph).size(ICON_SIZE)).min_size(Vec2::splat(28.0)))
+        .on_hover_text(tip)
+}
+
+/// View / Edit / Split as a compact segmented control.
+fn mode_switch(ui: &mut egui::Ui, current: Mode, ctx: &egui::Context) -> Option<Mode> {
+    let p = Palette::of(ui);
+    let mut chosen = None;
+    Frame::new()
+        .fill(p.sidebar)
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::same(2))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            // Right-to-left layout: add in reverse.
+            for (mode, glyph, label) in [
+                (Mode::Split, icon::COLUMNS, "Split"),
+                (Mode::Edit, icon::PENCIL_SIMPLE, "Edit"),
+                (Mode::View, icon::EYE, "View"),
+            ] {
+                let selected = current == mode;
+                let text = RichText::new(glyph).size(ICON_SIZE);
+                let text = if selected { text.color(p.strong) } else { text };
+                let resp = ui
+                    .add(
+                        egui::Button::selectable(selected, text)
+                            .min_size(vec2(28.0, 20.0))
+                            .fill(if selected {
+                                p.card
+                            } else {
+                                Color32::TRANSPARENT
+                            }),
+                    )
+                    .on_hover_text(format!("{label}  {}", hint(ctx, Command::SetMode(mode))));
+                if resp.clicked() {
+                    chosen = Some(mode);
+                }
+            }
+        });
+    chosen
+}
+
+/// A full-width sidebar row: rounded fill when selected or hovered.
+fn row(
+    ui: &mut egui::Ui,
+    text: &str,
+    glyph: Option<&str>,
+    selected: bool,
+    indent: f32,
+) -> egui::Response {
+    let p = Palette::of(ui);
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if selected {
+            p.selected
+        } else if resp.hovered() {
+            p.hover
+        } else {
+            Color32::TRANSPARENT
         };
-        ui.weak(summary);
-        if ui.small_button("Previous").clicked() {
-            step = -1;
-        }
-        if ui.small_button("Next").clicked() {
-            step = 1;
-        }
-        if tab.mode.shows_editor() {
-            ui.toggle_value(&mut tab.find.replace_open, "Replace")
-                .on_hover_text(hint(&ctx, Command::Replace));
-        }
-        if ui.small_button("Done").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-            tab.find.close();
-            tab.focus_editor = tab.mode.shows_editor();
-        }
-        label.rect.width()
-    });
-
-    let mut replace = None;
-    if tab.find.replace_open && tab.mode.shows_editor() {
-        ui.horizontal(|ui| {
-            // Line the field up with the find field above.
-            ui.add_space(label_width.inner + ui.spacing().item_spacing.x);
-            let resp = ui.add(
-                egui::TextEdit::singleline(&mut tab.find.replacement)
-                    .id_salt(("find_replacement", tab.id))
-                    .hint_text("Replace with…")
-                    .desired_width(240.0),
+        ui.painter().rect_filled(rect, RADIUS, fill);
+        let mut x = rect.left() + 10.0 + indent;
+        if let Some(glyph) = glyph {
+            ui.painter().text(
+                egui::pos2(x, rect.center().y),
+                Align2::LEFT_CENTER,
+                glyph,
+                egui::FontId::proportional(ICON_SIZE - 1.0),
+                p.muted,
             );
-            if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                replace = Some(false);
-                resp.request_focus();
-            }
-            let any = !tab.find.matches().is_empty();
-            if ui
-                .add_enabled(any, egui::Button::new("Replace").small())
-                .clicked()
-            {
-                replace = Some(false);
-            }
-            if ui
-                .add_enabled(any, egui::Button::new("Replace All").small())
-                .clicked()
-            {
-                replace = Some(true);
-            }
-            if let Some(status) = &tab.find.status {
-                ui.weak(status);
-            }
-        });
+            x += 22.0;
+        }
+        let color = if selected { p.strong } else { p.fg };
+        let galley = WidgetText::from(text).into_galley(
+            ui,
+            Some(TextWrapMode::Truncate),
+            (rect.right() - x - 26.0).max(10.0),
+            TextStyle::Body,
+        );
+        let pos = egui::pos2(x, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(pos, galley, color);
     }
-    match replace {
-        Some(false) => tab.replace_one(&ctx),
-        Some(true) => tab.replace_all(&ctx),
-        None => {}
-    }
-    if step != 0 {
-        tab.find_step(step);
-    }
+    resp
 }
 
-/// The document's headings; returns the one clicked.
-fn outline_list(ui: &mut egui::Ui, outline: &[Heading]) -> Option<Heading> {
-    let min_level = outline.iter().map(|h| h.level).min().unwrap_or(1);
-    let mut clicked = None;
-    for heading in outline {
-        ui.horizontal(|ui| {
-            ui.add_space(f32::from(heading.level - min_level) * 12.0);
-            let text = if heading.level == min_level {
-                RichText::new(&heading.title).strong()
-            } else {
-                RichText::new(&heading.title)
-            };
-            if ui
-                .add(egui::Button::new(text).frame(false).truncate())
-                .on_hover_text(&heading.title)
-                .clicked()
-            {
-                clicked = Some(heading.clone());
-            }
-        });
+/// A small, muted section title that folds its section. Returns whether
+/// the section is open.
+fn section_header(ui: &mut egui::Ui, title: &str, open: &mut bool) -> bool {
+    let p = Palette::of(ui);
+    let caret = if *open {
+        icon::CARET_DOWN
+    } else {
+        icon::CARET_RIGHT
+    };
+    let text = RichText::new(format!("{title}  {caret}"))
+        .small()
+        .color(p.muted);
+    let resp = ui.add(egui::Button::new(text).frame(false));
+    if resp.clicked() {
+        *open = !*open;
     }
-    clicked
+    *open
 }
 
-/// Folder tree; returns the file clicked.
+fn hint_text(ui: &mut egui::Ui, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        ui.label(RichText::new(text).small().weak());
+    });
+}
+
+fn settings_heading(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(2.0);
+    ui.label(RichText::new(text).small().weak());
+    ui.add_space(2.0);
+}
+
+/// A label on the left, controls on the right.
+fn settings_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(30.0);
+        ui.label(label);
+        ui.with_layout(Layout::right_to_left(Align::Center), add);
+    });
+}
+
+/// A setting with an on/off switch, and an optional description below.
+fn toggle_row(ui: &mut egui::Ui, label: &str, description: Option<&str>, on: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(30.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label(label);
+            if let Some(d) = description {
+                ui.label(RichText::new(d).small().weak());
+            }
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            toggle(ui, on, label);
+        });
+    });
+}
+
+/// An iOS-style switch.
+fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
+    let p = Palette::of(ui);
+    let size = vec2(34.0, 20.0);
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    // Announced to screen readers as a switch with its setting's name.
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, label)
+    });
+    if ui.is_rect_visible(rect) {
+        let t = ui.ctx().animate_bool_responsive(resp.id, *on);
+        let off_fill = p
+            .muted
+            .gamma_multiply(if resp.hovered() { 0.6 } else { 0.45 });
+        let fill = egui::lerp(egui::Rgba::from(off_fill)..=egui::Rgba::from(p.accent), t);
+        let radius = rect.height() / 2.0;
+        ui.painter().rect_filled(rect, radius, Color32::from(fill));
+        let knob_x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), t);
+        ui.painter().circle_filled(
+            egui::pos2(knob_x, rect.center().y),
+            radius - 2.5,
+            Color32::WHITE,
+        );
+    }
+    resp
+}
+
+fn unsaved_dot(ui: &mut egui::Ui) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+    ui.painter()
+        .circle_filled(rect.center(), 3.5, Palette::of(ui).accent);
+    resp
+}
+
+fn card_frame(ctx: &egui::Context) -> Frame {
+    let style = ctx.global_style();
+    Frame::new()
+        .fill(style.visuals.window_fill)
+        .stroke(style.visuals.window_stroke)
+        .corner_radius(CARD_RADIUS)
+        .shadow(style.visuals.window_shadow)
+        .inner_margin(Margin::same(14))
+}
+
+fn card(ui: &egui::Ui) -> Frame {
+    card_frame(ui.ctx()).inner_margin(Margin::symmetric(10, 8))
+}
+
+fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let p = Palette::of(ui);
+    ui.add(
+        egui::Button::new(RichText::new(text).color(p.bg))
+            .fill(p.strong)
+            .min_size(vec2(72.0, 28.0)),
+    )
+}
+
+fn secondary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let p = Palette::of(ui);
+    ui.add(
+        egui::Button::new(text)
+            .stroke(egui::Stroke::new(1.0, p.border))
+            .min_size(vec2(72.0, 28.0)),
+    )
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Folder tree rows; returns the file clicked.
 fn file_tree(
     ui: &mut egui::Ui,
     nodes: &[Node],
-    active: Option<&std::path::Path>,
-) -> Option<std::path::PathBuf> {
+    active: Option<&Path>,
+    indent: f32,
+) -> Option<PathBuf> {
     let mut clicked = None;
     for node in nodes {
         match node {
@@ -755,20 +991,25 @@ fn file_tree(
                 path,
                 children,
             } => {
-                let open_by_default = active.is_some_and(|a| a.starts_with(path));
-                egui::CollapsingHeader::new(name)
-                    .id_salt(path)
-                    .default_open(open_by_default)
-                    .show(ui, |ui| {
-                        if let Some(p) = file_tree(ui, children, active) {
-                            clicked = Some(p);
-                        }
-                    });
+                let id = ui.scope_id().with(("dir", path));
+                let default_open = active.is_some_and(|a| a.starts_with(path));
+                let mut open = ui.data_mut(|d| *d.get_temp_mut_or(id, default_open));
+                let caret = if open {
+                    icon::CARET_DOWN
+                } else {
+                    icon::CARET_RIGHT
+                };
+                if row(ui, name, Some(caret), false, indent).clicked() {
+                    open = !open;
+                    ui.data_mut(|d| d.insert_temp(id, open));
+                }
+                if open && let Some(p) = file_tree(ui, children, active, indent + 14.0) {
+                    clicked = Some(p);
+                }
             }
             Node::File { name, path } => {
                 let is_active = active == Some(path.as_path());
-                if ui
-                    .selectable_label(is_active, name)
+                if row(ui, name, Some(icon::FILE_TEXT), is_active, indent)
                     .on_hover_text(path.display().to_string())
                     .clicked()
                 {
@@ -780,7 +1021,204 @@ fn file_tree(
     clicked
 }
 
-fn editor(tab: &mut Tab, ui: &mut egui::Ui) {
+// ----- editor ------------------------------------------------------------------------
+
+/// The editor with its formatting toolbar. Returns a toolbar command.
+fn editor_pane(
+    tab: &mut Tab,
+    ui: &mut egui::Ui,
+    show_format_bar: bool,
+    roomy: bool,
+) -> Option<Command> {
+    let cmd = if show_format_bar {
+        let cmd = format_bar(tab, ui);
+        let p = Palette::of(ui);
+        let y = ui.cursor().top();
+        ui.painter()
+            .hline(ui.max_rect().x_range(), y, egui::Stroke::new(1.0, p.border));
+        cmd
+    } else {
+        None
+    };
+    editor(tab, ui, roomy);
+    cmd
+}
+
+/// One item in the formatting toolbar.
+#[derive(Clone, Copy)]
+enum Tool {
+    Command(&'static str, &'static str, Command),
+    Heading,
+    Gap,
+}
+
+const TOOLS: &[Tool] = &[
+    Tool::Command(icon::ARROW_COUNTER_CLOCKWISE, "Undo", Command::Undo),
+    Tool::Command(icon::ARROW_CLOCKWISE, "Redo", Command::Redo),
+    Tool::Gap,
+    Tool::Heading,
+    Tool::Gap,
+    Tool::Command(icon::TEXT_B, "Bold", Command::Format(Fmt::Bold)),
+    Tool::Command(icon::TEXT_ITALIC, "Italic", Command::Format(Fmt::Italic)),
+    Tool::Command(
+        icon::TEXT_STRIKETHROUGH,
+        "Strikethrough",
+        Command::Format(Fmt::Strike),
+    ),
+    Tool::Command(icon::CODE, "Inline code", Command::Format(Fmt::Code)),
+    Tool::Gap,
+    Tool::Command(icon::LINK, "Link", Command::Format(Fmt::Link)),
+    Tool::Command(icon::IMAGE, "Image", Command::Format(Fmt::Image)),
+    Tool::Gap,
+    Tool::Command(
+        icon::LIST_BULLETS,
+        "Bulleted list",
+        Command::Format(Fmt::BulletList),
+    ),
+    Tool::Command(
+        icon::LIST_NUMBERS,
+        "Numbered list",
+        Command::Format(Fmt::NumberedList),
+    ),
+    Tool::Command(
+        icon::CHECK_SQUARE,
+        "Task list",
+        Command::Format(Fmt::TaskList),
+    ),
+    Tool::Command(icon::QUOTES, "Quote", Command::Format(Fmt::Quote)),
+    Tool::Gap,
+    Tool::Command(
+        icon::CODE_BLOCK,
+        "Code block",
+        Command::Format(Fmt::CodeBlock),
+    ),
+    Tool::Command(icon::TABLE, "Table", Command::Format(Fmt::Table)),
+    Tool::Command(icon::MINUS, "Horizontal rule", Command::Format(Fmt::Rule)),
+    Tool::Command(
+        icon::TEXT_SUPERSCRIPT,
+        "Footnote",
+        Command::Format(Fmt::Footnote),
+    ),
+];
+
+const TOOL_WIDTH: f32 = 30.0;
+const HEADING_TOOL_WIDTH: f32 = 46.0;
+const TOOL_GAP: f32 = 8.0;
+
+/// Formatting icons above the editor, on one line. Tools that don't fit go
+/// into a "⋯" overflow menu.
+fn format_bar(tab: &Tab, ui: &mut egui::Ui) -> Option<Command> {
+    let ctx = ui.ctx().clone();
+    let mut cmd = None;
+    let tip = |label: &str, c: Command| match hint(&ctx, c) {
+        h if h.is_empty() => label.to_owned(),
+        h => format!("{label}  {h}"),
+    };
+    let enabled = |c: Command| match c {
+        Command::Undo => tab.history.can_undo(),
+        Command::Redo => tab.history.can_redo(),
+        _ => true,
+    };
+    let heading_menu = |ui: &mut egui::Ui, cmd: &mut Option<Command>| {
+        for (level, size) in [
+            (1, 22.0),
+            (2, 19.0),
+            (3, 17.0),
+            (4, 15.0),
+            (5, 14.0),
+            (6, 13.0),
+        ] {
+            let text = RichText::new(format!("Heading {level}"))
+                .size(size)
+                .strong();
+            if ui.button(text).clicked() {
+                *cmd = Some(Command::Format(Fmt::Heading(level)));
+            }
+        }
+        ui.separator();
+        if ui.button("Paragraph").clicked() {
+            *cmd = Some(Command::Format(Fmt::Heading(0)));
+        }
+    };
+    Frame::new()
+        .inner_margin(Margin::symmetric(10, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                // Leave room for the overflow button.
+                let budget = ui.available_width() - TOOL_WIDTH - TOOL_GAP;
+                let mut used = 0.0;
+                let mut overflow_from = TOOLS.len();
+                for (i, tool) in TOOLS.iter().enumerate() {
+                    let width = match tool {
+                        Tool::Command(..) => TOOL_WIDTH,
+                        Tool::Heading => HEADING_TOOL_WIDTH,
+                        Tool::Gap => TOOL_GAP,
+                    };
+                    if used + width > budget {
+                        overflow_from = i;
+                        break;
+                    }
+                    used += width;
+                    match *tool {
+                        Tool::Command(glyph, label, c) => {
+                            let button = egui::Button::new(RichText::new(glyph).size(ICON_SIZE))
+                                .min_size(Vec2::splat(28.0));
+                            if ui
+                                .add_enabled(enabled(c), button)
+                                .on_hover_text(tip(label, c))
+                                .clicked()
+                            {
+                                cmd = Some(c);
+                            }
+                        }
+                        Tool::Heading => {
+                            let text =
+                                RichText::new(format!("{} {}", icon::TEXT_H, icon::CARET_DOWN))
+                                    .size(ICON_SIZE);
+                            ui.menu_button(text, |ui| heading_menu(ui, &mut cmd))
+                                .response
+                                .on_hover_text("Heading");
+                        }
+                        Tool::Gap => ui.add_space(TOOL_GAP),
+                    }
+                }
+                let rest: Vec<Tool> = TOOLS[overflow_from..]
+                    .iter()
+                    .copied()
+                    .filter(|t| !matches!(t, Tool::Gap))
+                    .collect();
+                if !rest.is_empty() {
+                    ui.add_space(TOOL_GAP);
+                    ui.menu_button(RichText::new(icon::DOTS_THREE).size(ICON_SIZE), |ui| {
+                        for tool in rest {
+                            match tool {
+                                Tool::Command(glyph, label, c) => {
+                                    let button = egui::Button::new(format!("{glyph}  {label}"))
+                                        .shortcut_text(hint(&ctx, c));
+                                    if ui.add_enabled(enabled(c), button).clicked() {
+                                        cmd = Some(c);
+                                        ui.close();
+                                    }
+                                }
+                                Tool::Heading => {
+                                    ui.menu_button(format!("{}  Heading", icon::TEXT_H), |ui| {
+                                        heading_menu(ui, &mut cmd);
+                                    });
+                                }
+                                Tool::Gap => {}
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text("More formatting");
+                }
+            });
+        });
+    cmd
+}
+
+fn editor(tab: &mut Tab, ui: &mut egui::Ui, roomy: bool) {
     let focus = std::mem::take(&mut tab.focus_editor);
     let jump = tab.editor_jump.take();
     let mut area = egui::ScrollArea::vertical()
@@ -791,38 +1229,50 @@ fn editor(tab: &mut Tab, ui: &mut egui::Ui) {
     }
     let (doc, find) = (&mut tab.doc, &mut tab.find);
     let id = tab.id;
+    let margin = if roomy {
+        Margin::symmetric(32, 16)
+    } else {
+        Margin::symmetric(16, 12)
+    };
     let out = area.show(ui, |ui| {
-        crate::theme::editor_text(ui);
-        let rows = (ui.available_height() / ui.text_style_height(&TextStyle::Monospace))
-            .floor()
-            .max(1.0) as usize;
-        let out = egui::TextEdit::multiline(doc)
-            .id_salt(("editor", id))
-            .font(TextStyle::Monospace)
-            .code_editor()
-            .frame(egui::Frame::NONE)
-            .desired_width(f32::INFINITY)
-            .desired_rows(rows)
-            .lock_focus(true)
-            .show(ui);
-        if focus {
-            out.response.request_focus();
-        }
-        if let Some(caret) = jump {
-            let rect = out
-                .galley
-                .pos_from_cursor(CCursor::new(caret))
-                .translate(out.galley_pos.to_vec2());
-            ui.scroll_to_rect(rect, Some(egui::Align::TOP));
-        }
-        if find.open {
-            highlight_matches(ui, &out, doc.text(), find);
-        }
-        out.response.id
+        Frame::new()
+            .inner_margin(margin)
+            .show(ui, |ui| {
+                crate::theme::editor_text(ui);
+                let rows = (ui.available_height() / ui.text_style_height(&TextStyle::Monospace))
+                    .floor()
+                    .max(1.0) as usize;
+                let out = egui::TextEdit::multiline(doc)
+                    .id_salt(("editor", id))
+                    .font(TextStyle::Monospace)
+                    .code_editor()
+                    .frame(Frame::NONE)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(rows)
+                    .lock_focus(true)
+                    .show(ui);
+                if focus {
+                    out.response.request_focus();
+                }
+                if let Some(caret) = jump {
+                    let rect = out
+                        .galley
+                        .pos_from_cursor(CCursor::new(caret))
+                        .translate(out.galley_pos.to_vec2());
+                    ui.scroll_to_rect(rect, Some(Align::TOP));
+                }
+                if find.open {
+                    highlight_matches(ui, &out, doc.text(), find);
+                }
+                out.response.id
+            })
+            .inner
     });
     tab.editor_id = Some(out.inner);
     tab.panes.editor = ScrollInfo::from_output(&out);
 }
+
+// ----- preview -----------------------------------------------------------------------
 
 fn preview(tab: &mut Tab, ui: &mut egui::Ui, centered: bool) {
     let mut area = egui::ScrollArea::vertical()
@@ -841,14 +1291,16 @@ fn preview(tab: &mut Tab, ui: &mut egui::Ui, centered: bool) {
     );
     let (cache, rendered) = tab.preview_parts();
     let out = area.show(ui, |ui| {
-        let avail = ui.available_width();
+        let gutter = if centered { 32.0 } else { 24.0 };
+        let avail = ui.available_width() - 2.0 * gutter;
         let width = if centered {
             avail.min(PREVIEW_MAX_WIDTH)
         } else {
             avail
         };
+        ui.add_space(if centered { 24.0 } else { 12.0 });
         ui.horizontal_top(|ui| {
-            ui.add_space(((avail - width) / 2.0).max(0.0));
+            ui.add_space(gutter + ((avail - width) / 2.0).max(0.0));
             ui.vertical(|ui| {
                 ui.set_width(width);
                 crate::theme::document_text(ui);
@@ -860,8 +1312,11 @@ fn preview(tab: &mut Tab, ui: &mut egui::Ui, centered: bool) {
                         empty_state(ui, mode);
                     }
                 } else {
-                    let palette = crate::theme::Palette::of(ui);
+                    let palette = Palette::of(ui);
                     CommonMarkViewer::new()
+                        // Neutral syntax themes that sit well on the warm palette.
+                        .syntax_theme_dark("base16-eighties.dark")
+                        .syntax_theme_light("InspiredGitHub")
                         .enable_scroll_to_heading(true)
                         .search_match_color(palette.find_match)
                         .search_active_match_color(palette.find_active)
@@ -869,11 +1324,12 @@ fn preview(tab: &mut Tab, ui: &mut egui::Ui, centered: bool) {
                         .max_image_width(Some(width as usize))
                         .show_with_id(id, ui, cache, &rendered.text);
                 }
+                ui.add_space(32.0);
             });
         });
         if !rendered.text.trim().is_empty() {
             cache.apply_pending_scroll_delta(&id, ui);
-            let user_scrolled = ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO);
+            let user_scrolled = ui.input(|i| i.smooth_scroll_delta != Vec2::ZERO);
             cache.sync_active_match(&id, user_scrolled);
         }
     });
@@ -882,23 +1338,25 @@ fn preview(tab: &mut Tab, ui: &mut egui::Ui, centered: bool) {
 
 /// Front matter as a small key/value table above the document.
 fn front_matter(ui: &mut egui::Ui, fm: &FrontMatter, tab_id: u64) {
-    egui::CollapsingHeader::new(RichText::new("Front matter").weak())
-        .id_salt(("front_matter", tab_id))
-        .default_open(true)
+    let p = Palette::of(ui);
+    Frame::new()
+        .fill(p.code_bg)
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             egui::Grid::new(("front_matter_grid", tab_id))
                 .num_columns(2)
-                .striped(true)
-                .spacing([16.0, 4.0])
+                .spacing([20.0, 4.0])
                 .show(ui, |ui| {
                     for (key, value) in &fm.entries {
-                        ui.strong(key);
-                        ui.add(egui::Label::new(value).wrap());
+                        ui.label(RichText::new(key).small().color(p.muted));
+                        ui.add(egui::Label::new(RichText::new(value).small()).wrap());
                         ui.end_row();
                     }
                 });
         });
-    ui.add_space(8.0);
+    ui.add_space(12.0);
 }
 
 /// Paint find matches over the editor text, scrolling to the active one.
@@ -911,7 +1369,7 @@ fn highlight_matches(
     if find.matches().is_empty() {
         return;
     }
-    let palette = crate::theme::Palette::of(ui);
+    let palette = Palette::of(ui);
     let (fill, active_fill) = (palette.find_match, palette.find_active);
     let galley = &out.galley;
     let origin = out.galley_pos.to_vec2();
@@ -940,33 +1398,183 @@ fn highlight_matches(
             let rect = rect.translate(origin);
             painter.rect_filled(rect, 2.0, if active { active_fill } else { fill });
             if active && scroll {
-                ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                ui.scroll_to_rect(rect, Some(Align::Center));
             }
         }
     }
 }
 
+// ----- find rows ---------------------------------------------------------------------
+
+/// The contents of the floating find card.
+fn find_rows(tab: &mut Tab, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let p = Palette::of(ui);
+    let (count, active) = if tab.mode.shows_editor() {
+        (tab.find.matches().len(), Some(tab.find.active()))
+    } else {
+        (
+            tab.md_cache.search_ranges(&tab.preview_id).len(),
+            tab.md_cache.active_match(&tab.preview_id),
+        )
+    };
+    let mut step = 0isize;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(icon::MAGNIFYING_GLASS)
+                .size(ICON_SIZE)
+                .color(p.muted),
+        );
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut tab.find.query)
+                .id_salt(("find_query", tab.id))
+                .hint_text("Find")
+                .frame(Frame::NONE)
+                .desired_width(170.0),
+        );
+        if std::mem::take(&mut tab.find.focus) {
+            resp.request_focus();
+        }
+        if resp.changed() {
+            tab.find.scroll_editor = true;
+        }
+        if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+            step = if ui.input(|i| i.modifiers.shift) {
+                -1
+            } else {
+                1
+            };
+            resp.request_focus();
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let small_icon = |ui: &mut egui::Ui, glyph: &str| {
+                ui.add(
+                    egui::Button::new(RichText::new(glyph).size(14.0)).min_size(Vec2::splat(24.0)),
+                )
+            };
+            if small_icon(ui, icon::X)
+                .on_hover_text("Close  Esc")
+                .clicked()
+                || ui.input(|i| i.key_pressed(Key::Escape))
+            {
+                tab.find.close();
+                tab.focus_editor = tab.mode.shows_editor();
+            }
+            if tab.mode.shows_editor() {
+                let on = tab.find.replace_open;
+                let text = RichText::new(icon::SWAP).size(14.0);
+                if ui
+                    .add(egui::Button::selectable(on, text).min_size(Vec2::splat(24.0)))
+                    .on_hover_text(format!("Replace  {}", hint(&ctx, Command::Replace)))
+                    .clicked()
+                {
+                    tab.find.replace_open = !on;
+                }
+            }
+            if small_icon(ui, icon::CARET_DOWN)
+                .on_hover_text(format!("Next  {}", hint(&ctx, Command::FindNext)))
+                .clicked()
+            {
+                step = 1;
+            }
+            if small_icon(ui, icon::CARET_UP)
+                .on_hover_text(format!("Previous  {}", hint(&ctx, Command::FindPrev)))
+                .clicked()
+            {
+                step = -1;
+            }
+            let summary = match (count, active) {
+                (0, _) if tab.find.query.is_empty() => String::new(),
+                (0, _) => "No results".to_owned(),
+                (n, Some(a)) => format!("{} of {n}", a + 1),
+                (n, None) => format!("{n}"),
+            };
+            ui.label(RichText::new(summary).small().weak());
+        });
+    });
+
+    let mut replace = None;
+    if tab.find.replace_open && tab.mode.shows_editor() {
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(icon::SWAP).size(ICON_SIZE).color(p.muted));
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut tab.find.replacement)
+                    .id_salt(("find_replacement", tab.id))
+                    .hint_text("Replace")
+                    .frame(Frame::NONE)
+                    .desired_width(170.0),
+            );
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                replace = Some(false);
+                resp.request_focus();
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let any = !tab.find.matches().is_empty();
+                if ui
+                    .add_enabled(any, egui::Button::new(RichText::new("All").small()))
+                    .clicked()
+                {
+                    replace = Some(true);
+                }
+                if ui
+                    .add_enabled(any, egui::Button::new(RichText::new("Replace").small()))
+                    .clicked()
+                {
+                    replace = Some(false);
+                }
+                if let Some(status) = &tab.find.status {
+                    ui.label(RichText::new(status).small().weak());
+                }
+            });
+        });
+    }
+    match replace {
+        Some(false) => tab.replace_one(&ctx),
+        Some(true) => tab.replace_all(&ctx),
+        None => {}
+    }
+    if step != 0 {
+        tab.find_step(step);
+    }
+}
+
+// ----- misc --------------------------------------------------------------------------
+
 /// Helpful first-run content instead of a blank preview.
 fn empty_state(ui: &mut egui::Ui, mode: Mode) {
     let ctx = ui.ctx().clone();
-    ui.add_space(24.0);
-    ui.heading("Nothing here yet");
-    ui.add_space(6.0);
-    if mode.shows_editor() {
-        ui.label("Start typing Markdown on the left; the preview updates as you go.");
-    } else {
-        ui.label(format!(
-            "Switch to Edit ({}) or Split ({}) to start writing.",
-            hint(&ctx, Command::SetMode(Mode::Edit)),
-            hint(&ctx, Command::SetMode(Mode::Split)),
-        ));
-    }
-    ui.add_space(6.0);
-    ui.weak(format!(
-        "Open a file with {} or a folder with {}, or drop one onto this window.",
-        hint(&ctx, Command::Open),
-        hint(&ctx, Command::OpenFolder),
-    ));
+    let p = Palette::of(ui);
+    ui.add_space(48.0);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(icon::NOTE_PENCIL).size(36.0).color(p.muted));
+        ui.add_space(8.0);
+        ui.label(RichText::new("Nothing here yet").heading().color(p.strong));
+        ui.add_space(4.0);
+        if mode.shows_editor() {
+            ui.label(
+                RichText::new("Start typing Markdown — the preview updates as you go.").weak(),
+            );
+        } else {
+            ui.label(
+                RichText::new(format!(
+                    "Switch to Edit ({}) or Split ({}) to start writing.",
+                    hint(&ctx, Command::SetMode(Mode::Edit)),
+                    hint(&ctx, Command::SetMode(Mode::Split)),
+                ))
+                .weak(),
+            );
+        }
+        ui.label(
+            RichText::new(format!(
+                "Open a file with {} or a folder with {}, or drop one here.",
+                hint(&ctx, Command::Open),
+                hint(&ctx, Command::OpenFolder),
+            ))
+            .weak(),
+        );
+    });
 }
 
 /// Overlay shown while files are dragged over the window.
@@ -979,19 +1587,20 @@ fn drop_overlay(ctx: &egui::Context) {
         egui::Order::Foreground,
         egui::Id::unique("drop_overlay"),
     ));
-    let v = ctx.global_style().visuals.clone();
-    painter.rect_filled(rect, 0.0, v.extreme_bg_color.gamma_multiply(0.85));
+    let style = ctx.global_style();
+    let v = &style.visuals;
+    painter.rect_filled(rect, 0.0, v.panel_fill.gamma_multiply(0.92));
     painter.rect_stroke(
-        rect.shrink(12.0),
-        12.0,
-        egui::Stroke::new(2.0, v.selection.stroke.color),
+        rect.shrink(16.0),
+        CARD_RADIUS,
+        egui::Stroke::new(2.0, v.text_cursor.stroke.color),
         egui::StrokeKind::Inside,
     );
     painter.text(
         rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "Drop to open",
-        egui::FontId::proportional(24.0),
+        Align2::CENTER_CENTER,
+        format!("{}  Drop to open", icon::FILE_ARROW_DOWN),
+        egui::FontId::proportional(22.0),
         v.strong_text_color(),
     );
 }

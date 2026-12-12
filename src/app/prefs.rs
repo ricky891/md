@@ -29,10 +29,30 @@ pub(crate) struct Prefs {
     /// Reopen the last session's documents when started without arguments.
     pub(crate) restore_session: bool,
     pub(crate) sidebar_open: bool,
+    /// Which sidebar sections are expanded.
+    pub(crate) sections: Sections,
     /// Recently opened files, most recent first.
     pub(crate) recent: Vec<PathBuf>,
     /// Documents and folder open when the app last quit.
     pub(crate) session: Session,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Sections {
+    pub(crate) documents: bool,
+    pub(crate) outline: bool,
+    pub(crate) files: bool,
+}
+
+impl Default for Sections {
+    fn default() -> Self {
+        Self {
+            documents: true,
+            outline: true,
+            files: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,7 +73,8 @@ impl Default for Prefs {
             show_format_bar: true,
             auto_save: false,
             restore_session: false,
-            sidebar_open: false,
+            sidebar_open: true,
+            sections: Sections::default(),
             recent: Vec::new(),
             session: Session::default(),
         }
