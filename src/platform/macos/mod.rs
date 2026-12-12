@@ -76,7 +76,8 @@ fn install_open_urls_handler() {
             c"v@:@@".as_ptr(),
         )
     };
-    if added {
+    // `BOOL` is `bool` on arm64 but `i8` on x86_64.
+    if objc2::runtime::Bool::from_raw(added).as_bool() {
         log::debug!("installed application:openURLs: handler");
     } else {
         log::warn!("winit delegate already handles application:openURLs:");
