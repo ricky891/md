@@ -3,7 +3,7 @@
 #
 #   ./build.sh                 release binary  -> target/release/md
 #   ./build.sh --app           also build md.app (macOS)  -> target/release/md.app
-#   ./build.sh --install       build and install (md.app to /Applications on
+#   ./build.sh --install       build and install (md.app to ~/Applications on
 #                              macOS; binary + desktop entry on Linux)
 #   ./build.sh --debug         debug build
 #   ./build.sh --target <triple>   cross-compile for a target (used by CI)
@@ -69,13 +69,27 @@ fi
 if $install; then
     mkdir -p "$HOME/.local/bin"
     if $is_macos; then
-        rm -rf /Applications/md.app
-        cp -R "$outdir/md.app" /Applications/md.app
-        # Register with Launch Services so "Open With" picks it up immediately.
-        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
-            -f /Applications/md.app >/dev/null 2>&1 || true
-        ln -sf /Applications/md.app/Contents/MacOS/md "$HOME/.local/bin/md"
-        echo "==> installed /Applications/md.app and ~/.local/bin/md"
+        lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+        dest="$HOME/Applications/md.app"
+        mkdir -p "$HOME/Applications"
+        rm -rf "$dest"
+        cp -R "$outdir/md.app" "$dest"
+        # Earlier versions of this script installed to /Applications; remove
+        # that copy so "Open With" doesn't list md twice.
+        if [[ -d /Applications/md.app ]]; then
+            if rm -rf /Applications/md.app 2>/dev/null; then
+                "$lsregister" -u /Applications/md.app >/dev/null 2>&1 || true
+                echo "==> removed old /Applications/md.app"
+            else
+                echo "warning: couldn't remove /Applications/md.app; delete it by hand" >&2
+            fi
+        fi
+        # Register with Launch Services so "Open With" picks it up immediately,
+        # and forget the build copy so it isn't offered as a second md.
+        "$lsregister" -f "$dest" >/dev/null 2>&1 || true
+        "$lsregister" -u "$PWD/$outdir/md.app" >/dev/null 2>&1 || true
+        ln -sf "$dest/Contents/MacOS/md" "$HOME/.local/bin/md"
+        echo "==> installed ~/Applications/md.app and ~/.local/bin/md"
     else
         install -m 755 "$bin" "$HOME/.local/bin/md"
         # Desktop entry + icon so md appears in "Open With" for markdown files.

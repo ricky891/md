@@ -110,7 +110,7 @@ Then use `build.sh`:
 ./build.sh --install   # build and install (see below)
 ```
 
-`--install` puts `md.app` in `/Applications` and links `~/.local/bin/md` on macOS. On Linux it installs `~/.local/bin/md` along with the desktop entry and icon. Either way, md is then registered for **Open With** on markdown files.
+`--install` puts `md.app` in `~/Applications` (removing any older copy in `/Applications`) and links `~/.local/bin/md` on macOS. On Linux it installs `~/.local/bin/md` along with the desktop entry and icon. Either way, md is then registered for **Open With** on markdown files.
 
 ## Keyboard shortcuts
 
