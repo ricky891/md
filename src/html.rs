@@ -7,6 +7,7 @@
 //! changed.
 
 use std::borrow::Cow;
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -19,7 +20,7 @@ static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)^\s*<h([1-6])\b[^>]*>(.*?)</h[1-6]>\s*$").unwrap());
 
 /// Rewrite HTML in `src` for display. Borrows when there's nothing to change.
-pub fn simplify(src: &str) -> Cow<'_, str> {
+pub(crate) fn simplify(src: &str) -> Cow<'_, str> {
     if !src.contains('<') {
         return Cow::Borrowed(src);
     }
@@ -80,9 +81,9 @@ fn html_block(block: &str) -> String {
         if let Some(caps) = HEADING.captures(body) {
             let level: usize = caps[1].parse().unwrap_or(1);
             let text = strip_tags(&caps[2]);
-            out.push_str(&format!("\n{} {}\n", "#".repeat(level), text.trim()));
+            let _ = write!(out, "\n{} {}\n", "#".repeat(level), text.trim());
         } else {
-            let text = TAG.replace_all(body, |c: &regex::Captures| {
+            let text = TAG.replace_all(body, |c: &regex::Captures<'_>| {
                 let name = c.get(2).map_or("", |m| m.as_str()).to_ascii_lowercase();
                 match name.as_str() {
                     "br" => "  \n".to_owned(),
@@ -106,7 +107,7 @@ fn html_block(block: &str) -> String {
 }
 
 fn strip_tags(s: &str) -> String {
-    TAG.replace_all(s, |c: &regex::Captures| inline_tag(&c[0]).to_owned())
+    TAG.replace_all(s, |c: &regex::Captures<'_>| inline_tag(&c[0]).to_owned())
         .into_owned()
 }
 

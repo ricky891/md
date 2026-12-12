@@ -136,16 +136,19 @@ Project layout:
 
 | Path | What |
 |---|---|
-| `src/main.rs` | CLI parsing and app startup (on macOS it owns the event loop so Finder "Open With" events arrive) |
-| `src/app.rs` | UI: toolbar, editor, preview, find, settings, dialogs |
-| `src/format.rs` | Formatting toolbar actions and smart-list editing (pure functions, unit-tested) |
+| `src/main.rs` | CLI parsing, logging, startup |
+| `src/app/` | The egui app: state and commands (`mod.rs`), rendering (`ui.rs`), find & replace, preferences, key bindings, scroll sync, link routing |
+| `src/document.rs` | The open document: text with revision tracking, dirty state, atomic saves |
+| `src/history.rs` | Undo/redo with grouped typing and a memory budget |
+| `src/format.rs` | Formatting toolbar and smart-list editing (pure functions) |
 | `src/html.rs` | Rewrites inline/block HTML into displayable markdown for the preview |
-| `src/history.rs` | Undo/redo history |
-| `src/menu.rs` | Commands and the native macOS menu bar |
-| `src/document.rs` | File loading/saving and dirty tracking |
+| `src/command.rs` | The commands shared by shortcuts, toolbar and native menus |
+| `src/events.rs` | Inbox for native menu clicks and OS "open file" requests |
+| `src/platform/` | Platform integration; `macos/` has the menu bar, "Open With" and recent documents |
 | `src/watcher.rs` | Live reload when the file changes on disk |
-| `src/open_files.rs` | OS "open document" events and recent-documents list |
-| `packaging/` | macOS `Info.plist` and icon; Linux `.desktop` entry |
+| `tests/cli.rs` | End-to-end CLI tests |
+
+Set `MD_LOG=debug` to log diagnostics (such as files received from Finder) to stderr.
 
 ### Regenerating the README media
 
