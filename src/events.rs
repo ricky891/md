@@ -42,6 +42,14 @@ pub(crate) fn post(event: AppEvent) {
     }
 }
 
+/// Wake the UI without queueing anything, e.g. after background state changed.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn wake() {
+    if let Some(ctx) = WAKER.get() {
+        ctx.request_repaint();
+    }
+}
+
 /// Take all queued events, oldest first.
 pub(crate) fn drain() -> Vec<AppEvent> {
     std::mem::take(&mut *inbox())

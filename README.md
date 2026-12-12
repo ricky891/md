@@ -36,7 +36,7 @@
 - **Light & dark themes** — follows the OS by default; switch in Settings or toggle with <kbd>Cmd/Ctrl</kbd>+<kbd>T</kbd>. Your choice is remembered.
 - **GitHub-flavored markdown** — tables, task lists, strikethrough, footnotes, and syntax-highlighted code blocks. Common HTML (`<kbd>`, `<b>`, `<br>`, `<h1>`, `<img>`…) is rendered as GitHub would instead of showing raw tags.
 - **Live reload** — picks up changes made by other programs; if you also have unsaved edits, md asks which version to keep.
-- **Native feel on macOS** — real menu bar, appears in Finder's **Open With** menu, and recent files show up when you right-click the Dock icon.
+- **Native feel on macOS** — real menu bar, appears in Finder's **Open With** menu (Settings ▸ **Make default** makes it the app markdown files open in), and recent files show up when you right-click the Dock icon.
 - **Zoom** — <kbd>Cmd/Ctrl</kbd> + <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>, remembered between launches.
 - **Accessible** — works with screen readers (VoiceOver, Narrator, Orca) via AccessKit.
 - **CLI first** — `md notes.md` opens a file, creating it on first save if it doesn't exist.
@@ -168,7 +168,7 @@ Project layout:
 | `src/html.rs` | Rewrites inline/block HTML into displayable markdown for the preview |
 | `src/command.rs` | The commands shared by shortcuts, toolbar and native menus |
 | `src/events.rs` | Inbox for native menu clicks and OS "open file" requests |
-| `src/platform/` | Platform integration; `macos/` has the menu bar, "Open With" and recent documents |
+| `src/platform/` | Platform integration; `macos/` has the menu bar, "Open With", the default-app setting and recent documents |
 | `src/fonts.rs`, `src/theme.rs` | System and icon fonts; colour palettes, shapes and type scale |
 | `src/watcher.rs` | Live reload when the file changes on disk |
 | `tests/cli.rs` | End-to-end CLI tests |
