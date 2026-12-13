@@ -206,8 +206,7 @@ git push origin v0.1.0
 
 ## Acknowledgements
 
-Mermaid diagrams are rendered by [mermaid-rs-renderer](https://github.com/1jehuang/mermaid-rs-renderer). The integration approach — preprocessing a few unsupported constructs and containing renderer panics — follows [mdr](https://github.com/CleverCloud/mdr) by Clever Cloud.
-
+Mermaid diagrams are rendered by [mermaid-rs-renderer](https://github.com/1jehuang/mermaid-rs-renderer).
 ## License
 
 [MIT](LICENSE)
