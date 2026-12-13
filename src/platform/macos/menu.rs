@@ -1,4 +1,4 @@
-//! Native macOS menu bar: app menu, File, Edit, Format, View, Window.
+//! Native macOS menu bar: app menu, File, Edit, Format, View, Window, Help.
 //!
 //! Every item sends its [`Command`] through the app's event inbox. Items are
 //! table-driven: each registers its command with the menu target, and the
@@ -223,7 +223,7 @@ impl MenuBar {
         bar.addItem(&b.submenu("md", &app_menu));
 
         let file = b.menu("File");
-        file.addItem(&b.item("New Tab", Command::New, "n", CMD));
+        file.addItem(&b.item("New Document", Command::New, "n", CMD));
         file.addItem(&b.item("Open…", Command::Open, "o", CMD));
         file.addItem(&b.item("Open Folder…", Command::OpenFolder, "o", CMD | SHIFT));
         let recent_menu = b.menu("Open Recent");
@@ -235,7 +235,7 @@ impl MenuBar {
         file.addItem(&b.item("Export as HTML…", Command::ExportHtml, "e", CMD | SHIFT));
         file.addItem(&b.item("Print…", Command::Print, "p", CMD));
         file.addItem(&b.separator());
-        file.addItem(&b.item("Close Tab", Command::Close, "w", CMD));
+        file.addItem(&b.item("Close Document", Command::Close, "w", CMD));
         bar.addItem(&b.submenu("File", &file));
 
         let edit = b.menu("Edit");
@@ -300,17 +300,25 @@ impl MenuBar {
         bar.addItem(&b.submenu("View", &view));
 
         let window = b.menu("Window");
-        window.addItem(&b.item("Show Next Tab", Command::NextTab, "]", CMD | SHIFT));
-        window.addItem(&b.item("Show Previous Tab", Command::PrevTab, "[", CMD | SHIFT));
+        window.addItem(&b.item("Show Next Document", Command::NextTab, "]", CMD | SHIFT));
+        window.addItem(&b.item("Show Previous Document", Command::PrevTab, "[", CMD | SHIFT));
         window.addItem(&b.separator());
         window.addItem(&b.system("Minimize", sel!(performMiniaturize:), "m", CMD));
         window.addItem(&b.system("Zoom", sel!(performZoom:), "", NONE));
         bar.addItem(&b.submenu("Window", &window));
 
+        let help = b.menu("Help");
+        help.addItem(&b.item("md Help", Command::Help, "?", CMD));
+        help.addItem(&b.separator());
+        help.addItem(&b.item("Report an Issue…", Command::ReportIssue, "", NONE));
+        bar.addItem(&b.submenu("Help", &help));
+
         let app = NSApplication::sharedApplication(mtm);
         app.setMainMenu(Some(&bar));
         // SAFETY: on the main thread; the menu is retained by the menu bar.
         unsafe { app.setWindowsMenu(Some(&window)) };
+        // SAFETY: as above. Marks the Help menu so macOS adds its search field.
+        unsafe { app.setHelpMenu(Some(&help)) };
 
         Some(Self {
             mtm,

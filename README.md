@@ -38,6 +38,7 @@
 - **Live reload** — picks up changes made by other programs; if you also have unsaved edits, md asks which version to keep.
 - **Native feel on macOS** — real menu bar, appears in Finder's **Open With** menu (Settings ▸ **Make default** makes it the app markdown files open in), and recent files show up when you right-click the Dock icon.
 - **Zoom** — <kbd>Cmd/Ctrl</kbd> + <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>, remembered between launches.
+- **Built-in help** — a user guide covering every feature and shortcut, from **Help ▸ md Help**, the sidebar or <kbd>F1</kbd>.
 - **Accessible** — works with screen readers (VoiceOver, Narrator, Orca) via AccessKit.
 - **CLI first** — `md notes.md` opens a file, creating it on first save if it doesn't exist.
 - **Small** — a single ~14 MB binary with no runtime dependencies and no web view.
@@ -139,6 +140,7 @@ Then use `build.sh`:
 | <kbd>Cmd</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd> | Zoom in / out / reset |
 | <kbd>Cmd</kbd>+<kbd>T</kbd> | Toggle light/dark |
 | <kbd>Cmd</kbd>+<kbd>,</kbd> | Settings |
+| <kbd>F1</kbd> (or <kbd>Cmd</kbd>+<kbd>?</kbd> on macOS) | Help: the built-in user guide |
 
 You can also drag files or folders onto the window to open them, and paste images straight into the editor. In the unsaved-changes dialog, <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels and <kbd>Cmd</kbd>+<kbd>D</kbd> discards.
 

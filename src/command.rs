@@ -80,6 +80,11 @@ pub(crate) enum Command {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Paste,
     Format(Fmt),
+    /// Open the built-in user guide.
+    Help,
+    /// Open the issue tracker in the browser.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    ReportIssue,
 }
 
 #[cfg(test)]

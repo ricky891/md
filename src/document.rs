@@ -24,6 +24,8 @@ pub(crate) fn is_markdown(path: &Path) -> bool {
 pub(crate) struct Document {
     /// Where the document lives on disk. `None` for an untitled document.
     path: Option<PathBuf>,
+    /// Shown instead of "Untitled" for a built-in document without a path.
+    title: Option<&'static str>,
     /// The current (possibly unsaved) text.
     text: String,
     /// The text as last loaded from or written to disk.
@@ -39,9 +41,24 @@ impl Document {
         Self::with_text(None, String::new())
     }
 
+    /// A built-in document (such as the user guide): unsaved, unmodified,
+    /// and named `title` until saved somewhere.
+    pub(crate) fn builtin(title: &'static str, text: &str) -> Self {
+        Self {
+            title: Some(title),
+            ..Self::with_text(None, text.to_owned())
+        }
+    }
+
+    /// The built-in document's title, while it has no path.
+    pub(crate) fn builtin_title(&self) -> Option<&'static str> {
+        self.title.filter(|_| self.path.is_none())
+    }
+
     fn with_text(path: Option<PathBuf>, text: String) -> Self {
         Self {
             path,
+            title: None,
             saved_text: text.clone(),
             text,
             revision: 0,
@@ -101,7 +118,7 @@ impl Document {
 
     pub(crate) fn file_name(&self) -> String {
         self.path.as_deref().and_then(Path::file_name).map_or_else(
-            || "Untitled".to_owned(),
+            || self.title.unwrap_or("Untitled").to_owned(),
             |n| n.to_string_lossy().into_owned(),
         )
     }

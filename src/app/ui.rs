@@ -263,6 +263,12 @@ impl MdApp {
             .show_separator_line(false)
             .frame(Frame::new().inner_margin(Margin::symmetric(0, 8)))
             .show(ui, |ui| {
+                if row(ui, "Help", Some(icon::QUESTION), false, 0.0)
+                    .on_hover_text(hint(&ctx, Command::Help))
+                    .clicked()
+                {
+                    cmd = Some(Command::Help);
+                }
                 let open = self.settings_open;
                 if row(ui, "Settings", Some(icon::GEAR_SIX), open, 0.0)
                     .on_hover_text(hint(&ctx, Command::Settings))
