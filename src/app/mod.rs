@@ -108,6 +108,7 @@ impl MdApp {
         crate::fonts::install(ctx);
         crate::theme::install(ctx);
         egui_extras::install_image_loaders(ctx);
+        crate::remote::install(ctx);
         crate::mermaid::install(ctx);
         let mut prefs = Prefs::load(cc.storage);
         if let Some(theme) = launch.theme {
@@ -638,6 +639,7 @@ impl eframe::App for MdApp {
 
         self.prefs.theme = ctx.options(|o| o.theme_preference);
         self.prefs.zoom = ctx.zoom_factor();
+        crate::remote::set_enabled(&ctx, self.prefs.web_images);
         self.native.sync(&NativeUiState {
             mode: self.tab().mode,
             theme: self.prefs.theme,

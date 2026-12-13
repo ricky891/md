@@ -84,6 +84,8 @@ Show or hide the sidebar with {cmd}\\ or the sidebar icon at its top. It has thr
 
 **Images:** local PNG, JPEG, GIF, WebP and SVG images display in the preview. Paths are relative to the document, for example `![Logo](images/logo.png)`.
 
+**Web images and badges:** images from the internet show too, including README badges such as `![CI](https://github.com/you/repo/actions/workflows/ci.yml/badge.svg)` or `![License](https://img.shields.io/badge/license-MIT-blue)`. To stop md from downloading anything, turn off **Settings ▸ Web images**.
+
 **Mermaid diagrams:** put a diagram in a code block marked `mermaid` and md draws it, in colours that match the theme:
 
 ````markdown
@@ -110,6 +112,7 @@ Open Settings with {cmd}, or from the bottom of the sidebar.
 - **Zoom:** make everything larger or smaller. {cmd}+, {cmd}− and {cmd}0 do the same from the keyboard.
 - **Formatting toolbar, Line numbers, Smart lists, Sync scrolling:** turn these editor helpers on or off. Line numbers are also in **View ▸ Show Line Numbers** on macOS; a long line that wraps keeps a single number, and the number of the line you're on is brighter.
 - **Auto-save:** save automatically a second after you stop typing.
+- **Web images:** show images from the internet, such as badges. When off, md doesn't contact other websites.
 - **Reopen last session:** when md starts without a file, reopen the documents you had open last time.
 - **Default app** (macOS): make md the app Markdown files open in.
 

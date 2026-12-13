@@ -26,6 +26,8 @@ pub(crate) struct Prefs {
     pub(crate) show_format_bar: bool,
     /// Number the lines in the editor.
     pub(crate) line_numbers: bool,
+    /// Fetch images from the web (badges and the like) for the preview.
+    pub(crate) web_images: bool,
     /// Save edits automatically shortly after typing stops.
     pub(crate) auto_save: bool,
     /// Reopen the last session's documents when started without arguments.
@@ -74,6 +76,7 @@ impl Default for Prefs {
             smart_lists: true,
             show_format_bar: true,
             line_numbers: false,
+            web_images: true,
             auto_save: false,
             restore_session: false,
             sidebar_open: true,

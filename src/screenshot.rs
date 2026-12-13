@@ -11,6 +11,8 @@ use eframe::egui::{self, ScreenshotCallback, ViewportCommand};
 /// fade-in animations settle.
 const SETTLE_FRAMES: u32 = 10;
 const SETTLE_SECS: f64 = 1.0;
+/// Longest wait for images still loading (e.g. badges from the web).
+const MAX_LOAD_SECS: f64 = 10.0;
 
 pub(crate) fn tick(ctx: &egui::Context) {
     static FRAME: AtomicU32 = AtomicU32::new(0);
@@ -19,7 +21,9 @@ pub(crate) fn tick(ctx: &egui::Context) {
         return;
     };
     let n = FRAME.fetch_add(1, Ordering::Relaxed);
-    let settled = n >= SETTLE_FRAMES && ctx.input(|i| i.time) >= SETTLE_SECS;
+    let time = ctx.input(|i| i.time);
+    let loading = ctx.has_pending_images() && time < MAX_LOAD_SECS;
+    let settled = n >= SETTLE_FRAMES && time >= SETTLE_SECS && !loading;
     if !settled {
         ctx.request_repaint();
     } else if !CAPTURED.swap(true, Ordering::Relaxed) {
