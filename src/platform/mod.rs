@@ -42,6 +42,7 @@ pub(crate) fn run(
 pub(crate) struct NativeUiState<'a> {
     pub(crate) mode: Mode,
     pub(crate) theme: ThemePreference,
+    pub(crate) line_numbers: bool,
     pub(crate) recent: &'a [PathBuf],
 }
 

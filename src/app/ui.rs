@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{
     self, Align, Align2, Color32, Frame, Key, Layout, Margin, PointerButton, RichText, Sense,
-    TextStyle, TextWrapMode, ThemePreference, Vec2, ViewportCommand, WidgetText, text::CCursor,
-    vec2,
+    TextStyle, TextWrapMode, ThemePreference, Vec2, ViewportCommand, WidgetText, pos2,
+    text::CCursor, vec2,
 };
 use egui_commonmark::CommonMarkViewer;
 use egui_phosphor::regular as icon;
@@ -78,7 +78,10 @@ impl MdApp {
             )
             .show(ui, |ui| self.status_bar(ui));
 
-        let show_format_bar = self.prefs.show_format_bar;
+        let options = EditorOptions {
+            format_bar: self.prefs.show_format_bar,
+            line_numbers: self.prefs.line_numbers,
+        };
         let mut cmd = None;
         egui::CentralPanel::default()
             .frame(Frame::new().fill(p.bg))
@@ -88,7 +91,7 @@ impl MdApp {
                 let tab = self.tab_mut();
                 match tab.mode {
                     Mode::View => preview(tab, ui, true),
-                    Mode::Edit => cmd = editor_pane(tab, ui, show_format_bar, true),
+                    Mode::Edit => cmd = editor_pane(tab, ui, options, true),
                     Mode::Split => {
                         let half = ui.available_width() / 2.0;
                         egui::Panel::left(("editor_panel", tab.id))
@@ -96,7 +99,7 @@ impl MdApp {
                             .default_size(half)
                             .size_range(240.0..=(ui.available_width() - 240.0).max(240.0))
                             .frame(Frame::new().fill(p.bg))
-                            .show(ui, |ui| cmd = editor_pane(tab, ui, show_format_bar, false));
+                            .show(ui, |ui| cmd = editor_pane(tab, ui, options, false));
                         preview(tab, ui, false);
                     }
                 }
@@ -587,6 +590,7 @@ impl MdApp {
                     None,
                     &mut self.prefs.show_format_bar,
                 );
+                toggle_row(ui, "Line numbers", None, &mut self.prefs.line_numbers);
                 toggle_row(
                     ui,
                     "Smart lists",
@@ -831,7 +835,7 @@ fn row(
         let mut x = rect.left() + 10.0 + indent;
         if let Some(glyph) = glyph {
             ui.painter().text(
-                egui::pos2(x, rect.center().y),
+                pos2(x, rect.center().y),
                 Align2::LEFT_CENTER,
                 glyph,
                 egui::FontId::proportional(ICON_SIZE - 1.0),
@@ -846,7 +850,7 @@ fn row(
             (rect.right() - x - 26.0).max(10.0),
             TextStyle::Body,
         );
-        let pos = egui::pos2(x, rect.center().y - galley.size().y / 2.0);
+        let pos = pos2(x, rect.center().y - galley.size().y / 2.0);
         ui.painter().galley(pos, galley, color);
     }
     resp
@@ -968,11 +972,8 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
         let radius = rect.height() / 2.0;
         ui.painter().rect_filled(rect, radius, Color32::from(fill));
         let knob_x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), t);
-        ui.painter().circle_filled(
-            egui::pos2(knob_x, rect.center().y),
-            radius - 2.5,
-            Color32::WHITE,
-        );
+        ui.painter()
+            .circle_filled(pos2(knob_x, rect.center().y), radius - 2.5, Color32::WHITE);
     }
     resp
 }
@@ -1069,14 +1070,21 @@ fn file_tree(
 
 // ----- editor ------------------------------------------------------------------------
 
+/// Which optional parts of the editor are shown.
+#[derive(Clone, Copy)]
+struct EditorOptions {
+    format_bar: bool,
+    line_numbers: bool,
+}
+
 /// The editor with its formatting toolbar. Returns a toolbar command.
 fn editor_pane(
     tab: &mut Tab,
     ui: &mut egui::Ui,
-    show_format_bar: bool,
+    options: EditorOptions,
     roomy: bool,
 ) -> Option<Command> {
-    let cmd = if show_format_bar {
+    let cmd = if options.format_bar {
         let cmd = format_bar(tab, ui);
         let p = Palette::of(ui);
         let y = ui.cursor().top();
@@ -1086,7 +1094,7 @@ fn editor_pane(
     } else {
         None
     };
-    editor(tab, ui, roomy);
+    editor(tab, ui, roomy, options.line_numbers);
     cmd
 }
 
@@ -1264,7 +1272,7 @@ fn format_bar(tab: &Tab, ui: &mut egui::Ui) -> Option<Command> {
     cmd
 }
 
-fn editor(tab: &mut Tab, ui: &mut egui::Ui, roomy: bool) {
+fn editor(tab: &mut Tab, ui: &mut egui::Ui, roomy: bool, line_numbers: bool) {
     let focus = std::mem::take(&mut tab.focus_editor);
     let jump = tab.editor_jump.take();
     let mut area = egui::ScrollArea::vertical()
@@ -1275,16 +1283,21 @@ fn editor(tab: &mut Tab, ui: &mut egui::Ui, roomy: bool) {
     }
     let (doc, find) = (&mut tab.doc, &mut tab.find);
     let id = tab.id;
-    let margin = if roomy {
+    let mut margin = if roomy {
         Margin::symmetric(32, 16)
     } else {
         Margin::symmetric(16, 12)
     };
     let out = area.show(ui, |ui| {
+        crate::theme::editor_text(ui);
+        // Line numbers go in a gutter that replaces most of the left margin.
+        let gutter = line_numbers.then(|| gutter_width(ui, doc.text()));
+        if let Some(width) = gutter {
+            margin.left = i8::try_from((width + 8.0).round() as i32).unwrap_or(i8::MAX);
+        }
         Frame::new()
             .inner_margin(margin)
             .show(ui, |ui| {
-                crate::theme::editor_text(ui);
                 let rows = (ui.available_height() / ui.text_style_height(&TextStyle::Monospace))
                     .floor()
                     .max(1.0) as usize;
@@ -1310,12 +1323,90 @@ fn editor(tab: &mut Tab, ui: &mut egui::Ui, roomy: bool) {
                 if find.open {
                     highlight_matches(ui, &out, doc.text(), find);
                 }
+                if gutter.is_some() {
+                    paint_line_numbers(ui, &out);
+                }
                 out.response.id
             })
             .inner
     });
     tab.editor_id = Some(out.inner);
     tab.panes.editor = ScrollInfo::from_output(&out);
+}
+
+/// Space for the widest line number plus a little padding.
+fn gutter_width(ui: &egui::Ui, text: &str) -> f32 {
+    let lines = text.bytes().filter(|&b| b == b'\n').count() + 1;
+    let digits = lines.to_string().len().max(2);
+    let font = TextStyle::Monospace.resolve(ui.style());
+    let sample = ui
+        .painter()
+        .layout_no_wrap("0".repeat(digits), font, Color32::PLACEHOLDER);
+    sample.size().x + 8.0
+}
+
+/// Number each line to the left of the editor. A line that wraps is
+/// numbered once, on its first row; the caret's line is highlighted.
+fn paint_line_numbers(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput) {
+    let p = Palette::of(ui);
+    let font = TextStyle::Monospace.resolve(ui.style());
+    let rows: Vec<(usize, bool)> = out
+        .galley
+        .rows
+        .iter()
+        .map(|r| (r.char_count_including_newline().0, r.ends_with_newline))
+        .collect();
+    let caret = out
+        .response
+        .has_focus()
+        .then_some(out.cursor_range)
+        .flatten()
+        .map(|r| r.primary.index.0);
+    let (numbers, caret_line) = number_rows(&rows, caret);
+    let right = out.galley_pos.x - 12.0;
+    for (row, number) in out.galley.rows.iter().zip(numbers) {
+        let Some(line) = number else { continue };
+        let color = if caret_line == Some(line) {
+            p.fg
+        } else {
+            p.muted.gamma_multiply(0.7)
+        };
+        ui.painter().text(
+            pos2(right, out.galley_pos.y + row.min_y()),
+            Align2::RIGHT_TOP,
+            line.to_string(),
+            font.clone(),
+            color,
+        );
+    }
+}
+
+/// For galley rows given as `(chars including newline, ends with newline)`:
+/// the line number each row starts (`None` for a wrapped continuation), and
+/// the line holding character index `caret`.
+fn number_rows(
+    rows: &[(usize, bool)],
+    caret: Option<usize>,
+) -> (Vec<Option<usize>>, Option<usize>) {
+    let mut numbers = Vec::with_capacity(rows.len());
+    let mut caret_line = None;
+    let (mut line, mut starts_line, mut chars) = (1, true, 0);
+    for &(count, ends_with_newline) in rows {
+        numbers.push(starts_line.then_some(line));
+        if let Some(c) = caret {
+            // The last row also owns the position just past its end.
+            let inside = c < chars + count || (!ends_with_newline && c == chars + count);
+            if caret_line.is_none() && inside {
+                caret_line = Some(line);
+            }
+        }
+        chars += count;
+        starts_line = ends_with_newline;
+        if ends_with_newline {
+            line += 1;
+        }
+    }
+    (numbers, caret_line)
 }
 
 // ----- preview -----------------------------------------------------------------------
@@ -1429,15 +1520,12 @@ fn highlight_matches(
         let b = galley.pos_from_cursor(CCursor::new(r.end));
         let active = i == find.active();
         let rects = if (a.min.y - b.min.y).abs() < 1.0 {
-            vec![egui::Rect::from_min_max(
-                a.min,
-                egui::pos2(b.min.x, a.max.y),
-            )]
+            vec![egui::Rect::from_min_max(a.min, pos2(b.min.x, a.max.y))]
         } else {
             // The match wraps onto the next row.
             vec![
-                egui::Rect::from_min_max(a.min, egui::pos2(galley.rect.max.x, a.max.y)),
-                egui::Rect::from_min_max(egui::pos2(0.0, b.min.y), b.max),
+                egui::Rect::from_min_max(a.min, pos2(galley.rect.max.x, a.max.y)),
+                egui::Rect::from_min_max(pos2(0.0, b.min.y), b.max),
             ]
         };
         for rect in rects {
@@ -1665,6 +1753,30 @@ fn line_col(text: &str, caret: usize) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_lines_not_wrapped_rows() {
+        // "ab\n" | "cdef" wrapped as "cd" + "ef\n" | "" (empty last line)
+        let rows = [(3, true), (2, false), (3, true), (0, false)];
+        let (numbers, _) = number_rows(&rows, None);
+        assert_eq!(numbers, [Some(1), Some(2), None, Some(3)]);
+    }
+
+    #[test]
+    fn finds_the_caret_line() {
+        let rows = [(3, true), (2, false), (3, true), (0, false)];
+        assert_eq!(number_rows(&rows, Some(0)).1, Some(1));
+        assert_eq!(number_rows(&rows, Some(2)).1, Some(1), "end of line 1");
+        assert_eq!(number_rows(&rows, Some(3)).1, Some(2));
+        assert_eq!(number_rows(&rows, Some(6)).1, Some(2), "wrapped part");
+        assert_eq!(
+            number_rows(&rows, Some(8)).1,
+            Some(3),
+            "after the final newline"
+        );
+        // Single line without a newline: the caret at the very end.
+        assert_eq!(number_rows(&[(4, false)], Some(4)).1, Some(1));
+    }
 
     #[test]
     fn line_col_counts_from_one() {
