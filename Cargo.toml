@@ -23,8 +23,12 @@ notify = "9.0.0"
 png = "0.18.1"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 regex = "1.13.2"
+# Draws SVG images fetched from the web (badges); same version egui_extras uses.
+resvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"] }
 rfd = "0.18.0"
 serde = { version = "1.0.230", features = ["derive"] }
+# Fetches images from the web, such as README badges (rustls, Mozilla's roots).
+ureq = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Used to receive "Open With" / double-click file events from Finder.

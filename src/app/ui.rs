@@ -326,10 +326,7 @@ impl MdApp {
                 Vec2::splat(20.0),
             );
             if ui.rect_contains_pointer(resp.rect) {
-                let x = ui.put(
-                    trailing,
-                    egui::Button::new(RichText::new(icon::X).size(13.0)).frame(false),
-                );
+                let x = close_button(ui, trailing, egui::Id::unique(("close-doc", tab.id)));
                 if x.on_hover_text(format!("Close ({})", hint(&ctx, Command::Close)))
                     .clicked()
                 {
@@ -618,6 +615,12 @@ impl MdApp {
                     Some("When md starts without a file or folder."),
                     &mut self.prefs.restore_session,
                 );
+                toggle_row(
+                    ui,
+                    "Web images",
+                    Some("Show images from the internet, such as badges."),
+                    &mut self.prefs.web_images,
+                );
                 default_app_row(ui);
             });
         if close || modal.should_close() {
@@ -772,6 +775,28 @@ fn icon_button(
     };
     ui.add(egui::Button::new(RichText::new(glyph).size(ICON_SIZE)).min_size(Vec2::splat(28.0)))
         .on_hover_text(tip)
+}
+
+/// A small "×" drawn from strokes, so it sits exactly in the middle of
+/// `rect` (a font glyph sits on the text baseline instead).
+fn close_button(ui: &mut egui::Ui, rect: egui::Rect, id: egui::Id) -> egui::Response {
+    let p = Palette::of(ui);
+    let resp = ui.interact(rect, id, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close"));
+    let color = if resp.hovered() {
+        ui.painter().rect_filled(rect, 5.0, p.hover);
+        p.strong
+    } else {
+        p.muted
+    };
+    let c = rect.center();
+    let arm = 4.0;
+    let stroke = egui::Stroke::new(1.5, color);
+    ui.painter()
+        .line_segment([c - vec2(arm, arm), c + vec2(arm, arm)], stroke);
+    ui.painter()
+        .line_segment([c + vec2(-arm, arm), c + vec2(arm, -arm)], stroke);
+    resp
 }
 
 /// View / Edit / Split as a compact segmented control.

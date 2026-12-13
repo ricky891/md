@@ -9,6 +9,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/ricky891/md/actions/workflows/ci.yml"><img src="https://github.com/ricky891/md/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/ricky891/md/releases/latest"><img src="https://img.shields.io/github/v/release/ricky891/md" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/rust-1.95%2B-orange?logo=rust" alt="Rust 1.95+">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey" alt="Platforms: macOS and Linux">
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/split-dark.png">
     <img src="docs/split-light.png" alt="md in split mode: editor on the left, live preview on the right" width="900">
@@ -39,10 +47,11 @@
 - **Live reload** — picks up changes made by other programs; if you also have unsaved edits, md asks which version to keep.
 - **Native feel on macOS** — real menu bar, appears in Finder's **Open With** menu (Settings ▸ **Make default** makes it the app markdown files open in), and recent files show up when you right-click the Dock icon.
 - **Zoom** — <kbd>Cmd/Ctrl</kbd> + <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>, remembered between launches.
+- **Web images and badges** — images from the web, such as shields.io and GitHub Actions badges, show in the preview (they can be turned off in Settings).
 - **Built-in help** — a user guide covering every feature and shortcut, from **Help ▸ md Help**, the sidebar or <kbd>F1</kbd>.
 - **Accessible** — works with screen readers (VoiceOver, Narrator, Orca) via AccessKit.
 - **CLI first** — `md notes.md` opens a file, creating it on first save if it doesn't exist.
-- **Small** — a single ~14 MB binary with no runtime dependencies and no web view.
+- **Small** — a single ~17 MB binary with no runtime dependencies and no web view.
 
 | Viewer (light) | Find (dark) |
 |---|---|

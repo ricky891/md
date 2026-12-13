@@ -14,6 +14,7 @@ mod html;
 mod mermaid;
 mod platform;
 mod preview;
+mod remote;
 #[cfg(feature = "screenshot")]
 mod screenshot;
 mod theme;

@@ -11,13 +11,17 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use pulldown_cmark::{Event, Options, Parser};
+use pulldown_cmark::{Event, Options, Parser, Tag};
 use regex::Regex;
 
 static TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<(/?)([a-z][a-z0-9]*)\b[^>]*?(/?)>|<!--.*?-->").unwrap());
 static ATTR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?is)\b([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#).unwrap()
+});
+static LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>(.*?)</a\s*>"#)
+        .unwrap()
 });
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)^\s*<h([1-6])\b[^>]*>(.*?)</h[1-6]>\s*$").unwrap());
@@ -35,6 +39,13 @@ pub(crate) fn simplify(src: &str) -> Cow<'_, str> {
     for (event, range) in Parser::new_ext(src, options).into_offset_iter() {
         match event {
             Event::InlineHtml(tag) => edits.push((range, inline_tag(&tag).into_owned())),
+            // A whole HTML block at once, so that elements spread over its
+            // lines (a row of badges, say) stay together. The block's own
+            // `Html` line events overlap it and are skipped below.
+            Event::Start(Tag::HtmlBlock) => {
+                let replacement = html_block(&src[range.clone()]);
+                edits.push((range, replacement));
+            }
             Event::Html(block) => edits.push((range, html_block(&block))),
             _ => {}
         }
@@ -74,7 +85,8 @@ fn inline_tag(tag: &str) -> Cow<'static, str> {
     })
 }
 
-/// `<img src="x" alt="y">` → `![y](x)`.
+/// `<img src="x" alt="y" width="96">` → `![y](<x#md-size=96x>)`; the size
+/// fragment is read by the image loader in `remote.rs`.
 fn image(tag: &str) -> String {
     let attr = |name: &str| {
         ATTR.captures_iter(tag)
@@ -82,12 +94,28 @@ fn image(tag: &str) -> String {
             .and_then(|c| c.get(2).or_else(|| c.get(3)).or_else(|| c.get(4)))
             .map(|m| m.as_str().to_owned())
     };
+    // Plain numbers or pixels only; percentages and the like are ignored.
+    let px = |name: &str| {
+        attr(name)
+            .map(|v| v.trim().trim_end_matches("px").to_owned())
+            .filter(|v| v.parse::<f32>().is_ok_and(|n| n > 0.0))
+    };
+    let size = match (px("width"), px("height")) {
+        (None, None) => String::new(),
+        (w, h) => format!(
+            "{}{}x{}",
+            crate::remote::SIZE_FRAGMENT,
+            w.unwrap_or_default(),
+            h.unwrap_or_default()
+        ),
+    };
     match attr("src") {
         // Spaces would end the link destination; angle brackets allow them.
         Some(src) => format!(
-            "![{}](<{}>)",
+            "![{}](<{}{}>)",
             attr("alt").unwrap_or_default().replace(['[', ']'], ""),
-            src
+            src,
+            size
         ),
         None => String::new(),
     }
@@ -95,6 +123,13 @@ fn image(tag: &str) -> String {
 
 /// Rewrite one line/chunk of a block-level HTML element.
 fn html_block(block: &str) -> String {
+    // `<a href="x">…</a>` → `[…](x)`, so linked badges stay links.
+    let block = LINK.replace_all(block, |c: &regex::Captures<'_>| {
+        let href = c.get(1).or_else(|| c.get(2)).or_else(|| c.get(3));
+        // No angle brackets here: the tag pass below would take `<x>` for a tag.
+        let href = href.map_or("", |m| m.as_str()).replace(' ', "%20");
+        format!("[{}]({href})", &c[4])
+    });
     let mut out = String::new();
     for line in block.split_inclusive('\n') {
         let (body, nl) = match line.strip_suffix('\n') {
@@ -174,13 +209,29 @@ mod tests {
     fn images_become_markdown_images() {
         assert_eq!(
             simplify(r#"<img src="a b.png" alt="Logo" width="96">"#).trim(),
-            "![Logo](<a b.png>)"
+            "![Logo](<a b.png#md-size=96x>)"
+        );
+        assert_eq!(
+            simplify(r#"<img src="x.png" height="20px" width="50%">"#).trim(),
+            "![](<x.png#md-size=x20>)"
         );
         let picture =
             "<picture>\n  <source srcset=\"dark.png\">\n  <img src='light.png'>\n</picture>\n";
         let out = simplify(picture);
         assert!(out.contains("![](<light.png>)"), "{out}");
         assert!(!out.contains("dark.png"), "{out}");
+    }
+
+    /// A centred row of linked badges stays one row of links.
+    #[test]
+    fn badge_rows_stay_together() {
+        let src = "<p align=\"center\">\n  <a href=\"https://ci\"><img src=\"https://ci/badge.svg\" alt=\"CI\"></a>\n  <img src=\"https://lic\" alt=\"MIT\">\n</p>\n\nAfter";
+        let out = simplify(src);
+        assert!(
+            out.contains("[![CI](<https://ci/badge.svg>)](https://ci)\n![MIT](<https://lic>)"),
+            "{out}"
+        );
+        assert!(out.ends_with("After"), "{out}");
     }
 
     #[test]
