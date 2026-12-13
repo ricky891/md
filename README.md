@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.svg" width="96" alt="md icon">
+  <img src="https://raw.githubusercontent.com/ricky891/md/main/assets/icon.svg" width="96" alt="md icon">
 </p>
 
 <h1 align="center">md</h1>
@@ -18,8 +18,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/split-dark.png">
-    <img src="docs/split-light.png" alt="md in split mode: editor on the left, live preview on the right" width="900">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ricky891/md/main/docs/split-dark.png">
+    <img src="https://raw.githubusercontent.com/ricky891/md/main/docs/split-light.png" alt="md in split mode: editor on the left, live preview on the right" width="900">
   </picture>
 </p>
 
@@ -55,21 +55,21 @@
 
 | Viewer (light) | Find (dark) |
 |---|---|
-| ![View mode, light theme](docs/view-light.png) | ![Find highlighting matches in split mode, dark theme](docs/find-dark.png) |
+| ![View mode, light theme](https://raw.githubusercontent.com/ricky891/md/main/docs/view-light.png) | ![Find highlighting matches in split mode, dark theme](https://raw.githubusercontent.com/ricky891/md/main/docs/find-dark.png) |
 
 | Editor with formatting toolbar | Viewer (dark) |
 |---|---|
-| ![Edit mode with the formatting toolbar](docs/edit-light.png) | ![View mode, dark theme](docs/view-dark.png) |
+| ![Edit mode with the formatting toolbar](https://raw.githubusercontent.com/ricky891/md/main/docs/edit-light.png) | ![View mode, dark theme](https://raw.githubusercontent.com/ricky891/md/main/docs/view-dark.png) |
 
 | Mermaid diagrams (light) | Mermaid diagrams (dark) |
 |---|---|
-| ![Mermaid flowchart, sequence and pie diagrams, light theme](docs/diagrams-light.png) | ![The same diagrams in the dark theme](docs/diagrams-dark.png) |
+| ![Mermaid flowchart, sequence and pie diagrams, light theme](https://raw.githubusercontent.com/ricky891/md/main/docs/diagrams-light.png) | ![The same diagrams in the dark theme](https://raw.githubusercontent.com/ricky891/md/main/docs/diagrams-dark.png) |
 
-![Folder mode: a handbook folder with the file sidebar, front matter and a local image](docs/folder-dark.png)
+![Folder mode: a handbook folder with the file sidebar, front matter and a local image](https://raw.githubusercontent.com/ricky891/md/main/docs/folder-dark.png)
 
 ## Command line
 
-![md CLI demo](docs/cli.gif)
+![md CLI demo](https://raw.githubusercontent.com/ricky891/md/main/docs/cli.gif)
 
 ```sh
 md README.md     # open a file
@@ -188,6 +188,8 @@ Project layout:
 Set `MD_LOG=debug` to log diagnostics (such as files received from Finder) to stderr.
 
 ### Regenerating the README media
+
+The README refers to its images by full `raw.githubusercontent.com` URLs rather than relative paths, because the GitHub mobile app doesn't load relative images. Keep new images the same way.
 
 Screenshots are captured by the app itself (built with the `screenshot` feature), so they're reproducible:
 
