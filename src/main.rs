@@ -8,6 +8,7 @@ mod export;
 mod folder;
 mod fonts;
 mod format;
+mod help;
 mod history;
 mod html;
 mod mermaid;

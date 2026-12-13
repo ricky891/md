@@ -56,6 +56,7 @@ pub(crate) const SHORTCUTS: &[(KeyboardShortcut, Command)] = &[
     (sc(CMD, Key::B), Command::Format(Fmt::Bold)),
     (sc(CMD, Key::I), Command::Format(Fmt::Italic)),
     (sc(CMD, Key::K), Command::Format(Fmt::Link)),
+    (sc(Modifiers::NONE, Key::F1), Command::Help),
 ];
 
 /// Consume this frame's shortcut key presses, returning their commands.

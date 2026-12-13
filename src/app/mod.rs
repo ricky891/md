@@ -321,6 +321,21 @@ impl MdApp {
     fn run(&mut self, ctx: &egui::Context, cmd: Command) {
         match cmd {
             Command::New => self.add_tab(ctx, Document::untitled()),
+            Command::Help => {
+                if let Some(i) = self
+                    .tabs
+                    .iter()
+                    .position(|t| t.doc.builtin_title() == Some(crate::help::TITLE))
+                {
+                    self.active = i;
+                } else {
+                    self.add_tab(
+                        ctx,
+                        Document::builtin(crate::help::TITLE, crate::help::text()),
+                    );
+                }
+            }
+            Command::ReportIssue => ctx.open_url(egui::OpenUrl::new_tab(crate::help::ISSUES_URL)),
             Command::Open => {
                 let mut dialog = rfd::FileDialog::new()
                     .add_filter("Markdown", crate::document::MARKDOWN_EXTENSIONS)
