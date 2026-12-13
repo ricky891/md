@@ -48,6 +48,9 @@ pub(crate) enum Command {
     NextTab,
     PrevTab,
     ToggleSidebar,
+    /// From the macOS View menu; elsewhere Settings has the switch.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    ToggleLineNumbers,
     // Elsewhere the sidebar's own switcher does this.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     ShowOutline,

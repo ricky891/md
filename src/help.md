@@ -108,7 +108,7 @@ Open Settings with {cmd}, or from the bottom of the sidebar.
 
 - **Theme:** System (follow your computer), Light or Dark. {cmd}T switches between light and dark at any time.
 - **Zoom:** make everything larger or smaller. {cmd}+, {cmd}− and {cmd}0 do the same from the keyboard.
-- **Formatting toolbar, Smart lists, Sync scrolling:** turn these editor helpers on or off.
+- **Formatting toolbar, Line numbers, Smart lists, Sync scrolling:** turn these editor helpers on or off. Line numbers are also in **View ▸ Show Line Numbers** on macOS; a long line that wraps keeps a single number, and the number of the line you're on is brighter.
 - **Auto-save:** save automatically a second after you stop typing.
 - **Reopen last session:** when md starts without a file, reopen the documents you had open last time.
 - **Default app** (macOS): make md the app Markdown files open in.

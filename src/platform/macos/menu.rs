@@ -193,8 +193,10 @@ pub(crate) struct MenuBar {
     recent_menu: Retained<NSMenu>,
     mode_items: Vec<(Mode, Retained<NSMenuItem>)>,
     theme_items: Vec<(ThemePreference, Retained<NSMenuItem>)>,
+    line_numbers_item: Retained<NSMenuItem>,
     last_mode: Option<Mode>,
     last_theme: Option<ThemePreference>,
+    last_line_numbers: Option<bool>,
     last_recent: Option<Vec<PathBuf>>,
 }
 
@@ -276,6 +278,8 @@ impl MenuBar {
         view.addItem(&b.item("Cycle Mode", Command::CycleMode, "e", CMD));
         view.addItem(&b.separator());
         view.addItem(&b.item("Toggle Sidebar", Command::ToggleSidebar, "\\", CMD));
+        let line_numbers_item = b.item("Show Line Numbers", Command::ToggleLineNumbers, "", NONE);
+        view.addItem(&line_numbers_item);
         view.addItem(&b.item("Show Outline", Command::ShowOutline, "", NONE));
         view.addItem(&b.item("Show Files", Command::ShowFiles, "", NONE));
         view.addItem(&b.separator());
@@ -326,8 +330,10 @@ impl MenuBar {
             recent_menu,
             mode_items,
             theme_items,
+            line_numbers_item,
             last_mode: None,
             last_theme: None,
+            last_line_numbers: None,
             last_recent: None,
         })
     }
@@ -355,6 +361,11 @@ impl MenuBar {
                 unsafe { item.setState(check(*pref == state.theme)) };
             }
             self.last_theme = Some(state.theme);
+        }
+        if self.last_line_numbers != Some(state.line_numbers) {
+            // SAFETY: on the main thread (we hold a MainThreadMarker).
+            unsafe { self.line_numbers_item.setState(check(state.line_numbers)) };
+            self.last_line_numbers = Some(state.line_numbers);
         }
         if self.last_recent.as_deref() != Some(state.recent) {
             self.rebuild_recent(state.recent);

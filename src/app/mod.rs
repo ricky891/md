@@ -321,6 +321,7 @@ impl MdApp {
     fn run(&mut self, ctx: &egui::Context, cmd: Command) {
         match cmd {
             Command::New => self.add_tab(ctx, Document::untitled()),
+            Command::ToggleLineNumbers => self.prefs.line_numbers = !self.prefs.line_numbers,
             Command::Help => {
                 if let Some(i) = self
                     .tabs
@@ -640,6 +641,7 @@ impl eframe::App for MdApp {
         self.native.sync(&NativeUiState {
             mode: self.tab().mode,
             theme: self.prefs.theme,
+            line_numbers: self.prefs.line_numbers,
             recent: &self.prefs.recent,
         });
 

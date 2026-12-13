@@ -27,6 +27,7 @@
 - **Export and print** — save a standalone HTML page (light and dark styles included), or print / save as PDF through your browser.
 - **Auto-save and sessions** (optional) — save automatically shortly after you stop typing, and reopen last session's documents.
 - **Formatting toolbar** — one-click headings, bold, italic, strikethrough, code, links, images, lists, task lists, quotes, code blocks, tables, rules and footnotes. Buttons toggle, so pressing **B** on bold text un-bolds it.
+- **Line numbers** (optional) — number the editor's lines; wrapped lines keep one number and the current line stands out.
 - **Smart lists** — Enter continues a list, quote or task list (numbering included); Enter on an empty item ends the list; Tab / Shift+Tab indent and outdent.
 - **Undo / redo** — document-level history; typing is grouped into natural steps and every toolbar action is its own step.
 - **Find & replace** — highlights every match in both the editor and the preview, with next/previous navigation, Replace and Replace All.
@@ -144,7 +145,7 @@ Then use `build.sh`:
 
 You can also drag files or folders onto the window to open them, and paste images straight into the editor. In the unsaved-changes dialog, <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels and <kbd>Cmd</kbd>+<kbd>D</kbd> discards.
 
-Settings (<kbd>Cmd</kbd>+<kbd>,</kbd>) cover the theme, zoom, the formatting toolbar, smart lists, synced scrolling, auto-save and reopening your last session.
+Settings (<kbd>Cmd</kbd>+<kbd>,</kbd>) cover the theme, zoom, the formatting toolbar, line numbers, smart lists, synced scrolling, auto-save and reopening your last session.
 
 ## Development
 

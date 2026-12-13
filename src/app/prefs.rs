@@ -24,6 +24,8 @@ pub(crate) struct Prefs {
     /// Continue lists on Enter and indent list items with Tab.
     pub(crate) smart_lists: bool,
     pub(crate) show_format_bar: bool,
+    /// Number the lines in the editor.
+    pub(crate) line_numbers: bool,
     /// Save edits automatically shortly after typing stops.
     pub(crate) auto_save: bool,
     /// Reopen the last session's documents when started without arguments.
@@ -71,6 +73,7 @@ impl Default for Prefs {
             sync_scroll: true,
             smart_lists: true,
             show_format_bar: true,
+            line_numbers: false,
             auto_save: false,
             restore_session: false,
             sidebar_open: true,
