@@ -2,6 +2,9 @@
 //!
 //! `MD_SCREENSHOT=out.png md file.md` renders a few frames, saves the window
 //! contents to `out.png`, and exits.
+//!
+//! `MD_SCREENSHOT_DRAG=x1,y1,x2,y2` also drags the mouse between those
+//! points (in points) before the capture, to show a text selection.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -38,6 +41,36 @@ pub(crate) fn tick(ctx: &egui::Context) {
             },
         )));
         ctx.request_repaint();
+    }
+}
+
+/// Inject the `MD_SCREENSHOT_DRAG` mouse drag: press on frame 4, move on
+/// frame 6, release on frame 8.
+pub(crate) fn drag(raw: &mut egui::RawInput) {
+    static FRAME: AtomicU32 = AtomicU32::new(0);
+    let Ok(spec) = std::env::var("MD_SCREENSHOT_DRAG") else {
+        return;
+    };
+    let v: Vec<f32> = spec
+        .split(',')
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
+    let [x1, y1, x2, y2] = v[..] else {
+        return;
+    };
+    let (start, end) = (egui::pos2(x1, y1), egui::pos2(x2, y2));
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    match FRAME.fetch_add(1, Ordering::Relaxed) {
+        3 => raw.events.push(egui::Event::PointerMoved(start)),
+        4 => raw.events.push(button(start, true)),
+        6 => raw.events.push(egui::Event::PointerMoved(end)),
+        8 => raw.events.push(button(end, false)),
+        _ => {}
     }
 }
 

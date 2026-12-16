@@ -76,3 +76,7 @@ panic = "unwind"
 
 [dev-dependencies]
 ron = "0.12"
+
+# Local copy of egui_commonmark with list-layout fixes (see vendor/egui_commonmark/PATCHES.md).
+[patch.crates-io]
+egui_commonmark = { path = "vendor/egui_commonmark" }
