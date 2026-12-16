@@ -224,6 +224,13 @@ impl MdApp {
             Command::ExportHtml,
             cmd,
         );
+        item(
+            ui,
+            icon::FILE_PDF,
+            "Export as PDF…",
+            Command::ExportPdf,
+            cmd,
+        );
         item(ui, icon::PRINTER, "Print…", Command::Print, cmd);
         ui.separator();
         item(ui, icon::MAGNIFYING_GLASS, "Find…", Command::Find, cmd);

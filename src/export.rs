@@ -81,7 +81,14 @@ li input[type=checkbox] { margin-right: .4em; }
 .mermaid svg { max-width: 100%; height: auto; background: #fff; border-radius: 6px; }
 .footnote-definition { font-size: 90%; color: var(--muted); }
 @media print { :root { --fg: #000; --bg: #fff; } main { max-width: none; padding: 0; }
-  a { color: inherit; } pre, blockquote, table, img { break-inside: avoid; } }
+  a { color: inherit; } pre, blockquote, table, img, .mermaid { break-inside: avoid; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  pre { white-space: pre-wrap; overflow: visible; }
+  /* Keep a heading with what follows: an invisible block below it must fit on
+     the same page (WebKit ignores break-after: avoid). */
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; break-inside: avoid; }
+  h1::after, h2::after, h3::after, h4::after, h5::after, h6::after {
+    content: ""; display: block; height: 8em; margin-bottom: -8em; } }
 "#;
 
 #[cfg(test)]

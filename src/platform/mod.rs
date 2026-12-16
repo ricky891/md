@@ -78,6 +78,26 @@ impl NativeUi {
     }
 }
 
+/// Whether [`export_pdf`] works here (macOS only).
+pub(crate) const CAN_EXPORT_PDF: bool = cfg!(target_os = "macos");
+
+/// Print the HTML page at `html` (a temporary file, removed afterwards) to
+/// the PDF file `pdf`. The result arrives later as
+/// [`crate::events::AppEvent::PdfExported`]. Only call this where
+/// [`CAN_EXPORT_PDF`] is true; elsewhere it reports an error.
+pub(crate) fn export_pdf(html: &Path, pdf: &Path) {
+    #[cfg(target_os = "macos")]
+    macos::pdf::export(html, pdf);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = std::fs::remove_file(html);
+        crate::events::post(crate::events::AppEvent::PdfExported {
+            path: pdf.to_owned(),
+            result: Err("not supported on this platform".to_owned()),
+        });
+    }
+}
+
 /// Remember `path` in the OS recent-documents list, where there is one.
 pub(crate) fn note_recent(path: &Path) {
     #[cfg(target_os = "macos")]

@@ -34,8 +34,10 @@ ureq = "3"
 # Used to receive "Open With" / double-click file events from Finder.
 winit = { version = "0.30.13", default-features = false }
 objc2 = "0.5"
-objc2-foundation = { version = "0.2", features = ["NSArray", "NSAttributedString", "NSBundle", "NSDictionary", "NSError", "NSURL", "NSString", "NSThread"] }
-objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSAttributedString", "NSColor", "NSFont", "NSParagraphStyle", "NSResponder", "NSDocumentController", "NSMenu", "NSMenuItem", "NSEvent", "NSCell", "NSText", "NSWorkspace"] }
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSAttributedString", "NSBundle", "NSDictionary", "NSError", "NSGeometry", "NSURL", "NSString", "NSThread"] }
+objc2-app-kit = { version = "0.2", features = ["NSAppearance", "NSApplication", "NSAttributedString", "NSColor", "NSFont", "NSGraphics", "NSParagraphStyle", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSDocumentController", "NSMenu", "NSMenuItem", "NSEvent", "NSCell", "NSText", "NSView", "NSWindow", "NSWorkspace"] }
+# "Export as PDF": print the HTML export to a file with WebKit, off screen.
+objc2-web-kit = { version = "0.2", features = ["objc2-app-kit", "WKNavigation", "WKNavigationDelegate", "WKWebView", "WKWebViewConfiguration"] }
 # The completion handler for "make md the default Markdown app".
 block2 = "0.5"
 

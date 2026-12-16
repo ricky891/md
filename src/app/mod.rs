@@ -364,6 +364,7 @@ impl MdApp {
             Command::Save => self.save_active(ctx, false),
             Command::SaveAs => self.save_active(ctx, true),
             Command::ExportHtml => self.export_html(),
+            Command::ExportPdf => self.export_pdf(ctx),
             Command::Print => self.print(ctx),
             Command::Close => {
                 let id = self.tab().id;
@@ -460,21 +461,28 @@ impl MdApp {
         }
     }
 
-    fn export_html(&mut self) {
+    /// Ask where to export the current document as `kind` (e.g. "HTML"),
+    /// with extension `ext`. Returns the chosen path and the file stem.
+    fn export_path(&self, kind: &str, ext: &str) -> Option<(PathBuf, String)> {
         let tab = self.tab();
         let name = tab.doc.file_name();
         let stem = Path::new(&name)
             .file_stem()
             .map_or_else(|| "export".into(), |s| s.to_string_lossy().into_owned());
         let mut dialog = rfd::FileDialog::new()
-            .add_filter("HTML", &["html"])
-            .set_file_name(format!("{stem}.html"));
+            .add_filter(kind, &[ext])
+            .set_file_name(format!("{stem}.{ext}"));
         if let Some(dir) = tab.base_dir() {
             dialog = dialog.set_directory(dir);
         }
-        let Some(path) = dialog.save_file() else {
+        dialog.save_file().map(|path| (path, stem))
+    }
+
+    fn export_html(&mut self) {
+        let Some((path, stem)) = self.export_path("HTML", "html") else {
             return;
         };
+        let tab = self.tab();
         // Relative links keep working when exported next to the document;
         // elsewhere, point them back at the document's folder.
         let base = tab
@@ -483,6 +491,27 @@ impl MdApp {
         let page = crate::export::to_html(tab.doc.text(), &stem, base.as_deref(), false);
         if let Err(e) = crate::document::write_atomically(&path, page.as_bytes()) {
             self.error = Some(format!("Could not export: {e}"));
+        }
+    }
+
+    /// Save the document as a PDF, laid out like the HTML export. Where
+    /// that isn't supported, print through the browser instead (which can
+    /// also save a PDF).
+    fn export_pdf(&mut self, ctx: &egui::Context) {
+        if !platform::CAN_EXPORT_PDF {
+            self.print(ctx);
+            return;
+        }
+        let Some((path, stem)) = self.export_path("PDF", "pdf") else {
+            return;
+        };
+        let tab = self.tab();
+        let page = crate::export::to_html(tab.doc.text(), &stem, tab.base_dir().as_deref(), false);
+        let html =
+            std::env::temp_dir().join(format!("md-pdf-{}-{}.html", std::process::id(), tab.id));
+        match crate::document::write_atomically(&html, page.as_bytes()) {
+            Ok(()) => platform::export_pdf(&html, &path),
+            Err(e) => self.error = Some(format!("Could not export: {e}")),
         }
     }
 
@@ -508,6 +537,13 @@ impl MdApp {
             match event {
                 AppEvent::Command(cmd) => self.run(ctx, cmd),
                 AppEvent::OpenFile(path) => self.open_path(ctx, &path),
+                AppEvent::PdfExported { path, result } => {
+                    if let Err(e) = result {
+                        let name = path.file_name().unwrap_or(path.as_os_str());
+                        self.error =
+                            Some(format!("Could not export {}: {e}", name.to_string_lossy()));
+                    }
+                }
             }
         }
 
