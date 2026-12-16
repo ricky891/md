@@ -9,6 +9,8 @@ use egui::RichText;
 use egui::{self, Id, Pos2, TextStyle, Ui};
 
 use crate::List;
+// md patch: shadows the backend's label-based `newline` (see lib.rs).
+use crate::newline;
 use egui_commonmark_backend::elements::*;
 use egui_commonmark_backend::misc::*;
 use egui_commonmark_backend::pulldown::*;

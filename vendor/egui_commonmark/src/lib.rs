@@ -559,9 +559,22 @@ impl List {
         self.items.pop();
 
         if self.items.is_empty() && insert_newline {
-            end_row(ui, 0.0);
+            newline(ui);
         }
     }
+}
+
+/// md patch: replaces the backend's `newline`, which added a `"\n"` label.
+/// In a wrapping layout a label's first row is as tall as the current row, so
+/// after a tall block (a multi-line list item, a blockquote, a heading) that
+/// empty label covered the block and, when selected, painted over its first
+/// letters. This moves to the next row and reserves an empty text line there,
+/// as the label did, without drawing or selecting anything. Copied text still
+/// gets its line breaks: egui adds them between labels on different rows.
+pub(crate) fn newline(ui: &mut egui::Ui) {
+    end_row(ui, 0.0);
+    let height = ui.text_style_height(&egui::TextStyle::Body);
+    ui.allocate_exact_size(egui::vec2(0.0, height), egui::Sense::hover());
 }
 
 /// md patch: space between list items, in points.

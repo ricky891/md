@@ -1589,6 +1589,7 @@ fn find_rows(tab: &mut Tab, ui: &mut egui::Ui) {
                 .id_salt(("find_query", tab.id))
                 .hint_text("Find")
                 .frame(Frame::NONE)
+                .align(Align2::LEFT_CENTER)
                 .desired_width(170.0),
         );
         if std::mem::take(&mut tab.find.focus) {
@@ -1663,6 +1664,7 @@ fn find_rows(tab: &mut Tab, ui: &mut egui::Ui) {
                     .id_salt(("find_replacement", tab.id))
                     .hint_text("Replace")
                     .frame(Frame::NONE)
+                    .align(Align2::LEFT_CENTER)
                     .desired_width(170.0),
             );
             if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
