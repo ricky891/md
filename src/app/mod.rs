@@ -654,6 +654,11 @@ impl eframe::App for MdApp {
         }
     }
 
+    #[cfg(feature = "screenshot")]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        crate::screenshot::drag(raw_input);
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         // Window geometry is persisted by eframe itself.
         self.prefs.session = self.session();
