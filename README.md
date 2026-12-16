@@ -32,7 +32,7 @@
 - **Images** — local PNG, JPEG, GIF, WebP and SVG images render in the preview, relative to the document. Paste an image from the clipboard into the editor and md saves it to `assets/` and inserts the link.
 - **Mermaid diagrams** — flowcharts, sequence, class, state, ER, pie, Gantt, timeline, journey, mindmap, git graph, XY and quadrant charts render natively (no browser or Node.js), in light or dark to match the app, and live as you type. A diagram with a syntax error shows the error above its source. Exported HTML includes the diagrams as SVG.
 - **Front matter** — YAML (`---`) and TOML (`+++`) metadata shows as a tidy table instead of stray text.
-- **Export and print** — save a standalone HTML page (light and dark styles included), or print / save as PDF through your browser.
+- **Export and print** — save a standalone HTML page (light and dark styles included) or, on macOS, a paginated PDF; or print through your browser.
 - **Auto-save and sessions** (optional) — save automatically shortly after you stop typing, and reopen last session's documents.
 - **Formatting toolbar** — one-click headings, bold, italic, strikethrough, code, links, images, lists, task lists, quotes, code blocks, tables, rules and footnotes. Buttons toggle, so pressing **B** on bold text un-bolds it.
 - **Line numbers** (optional) — number the editor's lines; wrapped lines keep one number and the current line stands out.
@@ -51,7 +51,7 @@
 - **Built-in help** — a user guide covering every feature and shortcut, from **Help ▸ md Help**, the sidebar or <kbd>F1</kbd>.
 - **Accessible** — works with screen readers (VoiceOver, Narrator, Orca) via AccessKit.
 - **CLI first** — `md notes.md` opens a file, creating it on first save if it doesn't exist.
-- **Small** — a single ~17 MB binary with no runtime dependencies and no web view.
+- **Small** — a single ~17 MB binary with no runtime dependencies. The UI is native, not a web view (PDF export on macOS uses the system's WebKit off screen).
 
 | Viewer (light) | Find (dark) |
 |---|---|

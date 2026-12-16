@@ -20,6 +20,11 @@ pub(crate) enum AppEvent {
     /// Open this file ("Open With", double-click in Finder, Dock menu).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenFile(PathBuf),
+    /// An "Export as PDF" finished.
+    PdfExported {
+        path: PathBuf,
+        result: Result<(), String>,
+    },
 }
 
 static INBOX: Mutex<Vec<AppEvent>> = Mutex::new(Vec::new());

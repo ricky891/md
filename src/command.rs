@@ -42,6 +42,8 @@ pub(crate) enum Command {
     Save,
     SaveAs,
     ExportHtml,
+    /// Save as PDF (macOS; elsewhere, print through the browser).
+    ExportPdf,
     Print,
     /// Close the current tab (the window, if it is the last one).
     Close,

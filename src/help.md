@@ -102,6 +102,7 @@ Flowcharts, sequence, class, state, ER, pie, Gantt, timeline, journey, mindmap, 
 ## Export and print
 
 - **Export as HTML** ({shift}{cmd}E, or the **⋯** menu next to the title) saves a standalone web page with light and dark styles, including diagrams.
+- **Export as PDF** (File menu, or the **⋯** menu) saves the document as a PDF laid out like the HTML export, with page breaks for your default paper size. On Linux it opens the print-ready page in your browser instead, where you can save a PDF.
 - **Print** ({cmd}P) opens a print-ready page in your browser. Print it from there, or save it as a PDF.
 
 ## Settings

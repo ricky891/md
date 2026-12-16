@@ -2,6 +2,7 @@
 //! making md the default app for Markdown files.
 
 pub(super) mod menu;
+pub(super) mod pdf;
 
 use std::path::Path;
 use std::sync::Mutex;

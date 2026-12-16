@@ -303,6 +303,7 @@ impl MenuBar {
         file.addItem(&b.item("Save As…", Command::SaveAs, "s", CMD | SHIFT));
         file.addItem(&b.separator());
         file.addItem(&b.item("Export as HTML…", Command::ExportHtml, "e", CMD | SHIFT));
+        file.addItem(&b.item("Export as PDF…", Command::ExportPdf, "", NONE));
         file.addItem(&b.item("Print…", Command::Print, "p", CMD));
         file.addItem(&b.separator());
         file.addItem(&b.item("Close Document", Command::Close, "w", CMD));
