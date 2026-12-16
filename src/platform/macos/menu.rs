@@ -12,10 +12,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{ClassType, DeclaredClass, declare_class, msg_send_id, mutability, sel};
 use objc2_app_kit::{
-    NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSMenu,
-    NSMenuItem,
+    NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionCredits, NSAboutPanelOptionVersion,
+    NSApplication, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags,
+    NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSLinkAttributeName, NSMenu,
+    NSMenuItem, NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSTextAlignment,
 };
-use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{
+    MainThreadMarker, NSAttributedString, NSDictionary, NSObject, NSObjectProtocol, NSString, NSURL,
+};
 
 use crate::command::{Command, Mode};
 use crate::events::{self, AppEvent};
@@ -96,8 +100,68 @@ declare_class!(
                 events::post(AppEvent::Command(command));
             }
         }
+
+        /// The standard About panel, with the version and a link to the
+        /// project on GitHub.
+        #[method(showAbout:)]
+        fn show_about(&self, _sender: Option<&AnyObject>) {
+            show_about_panel(MainThreadMarker::from(self));
+        }
     }
 );
+
+/// Show the standard About panel with the version (also when not run from
+/// the app bundle, whose Info.plist would provide it) and, as its credits, a
+/// link to the project on GitHub.
+fn show_about_panel(mtm: MainThreadMarker) {
+    const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+    let label = REPOSITORY.trim_start_matches("https://");
+    // SAFETY: on the main thread; every value has the type AppKit expects
+    // for its key, and casting to `AnyObject` only erases that type.
+    unsafe {
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(REPOSITORY)) else {
+            return;
+        };
+        let paragraph = NSMutableParagraphStyle::new();
+        paragraph.setAlignment(NSTextAlignment::Center);
+        let font = NSFont::systemFontOfSize(NSFont::smallSystemFontSize());
+        let attributes = NSDictionary::from_vec(
+            &[
+                NSLinkAttributeName,
+                NSFontAttributeName,
+                NSForegroundColorAttributeName,
+                NSParagraphStyleAttributeName,
+            ],
+            vec![
+                Retained::cast::<AnyObject>(url),
+                Retained::cast(font),
+                Retained::cast(NSColor::linkColor()),
+                Retained::cast(paragraph),
+            ],
+        );
+        let credits = NSAttributedString::initWithString_attributes(
+            mtm.alloc(),
+            &NSString::from_str(label),
+            Some(&attributes),
+        );
+        let version = env!("CARGO_PKG_VERSION");
+        let options = NSDictionary::from_vec(
+            &[
+                NSAboutPanelOptionCredits,
+                NSAboutPanelOptionApplicationVersion,
+                // The build number, shown in brackets after the version;
+                // it would only repeat it.
+                NSAboutPanelOptionVersion,
+            ],
+            vec![
+                Retained::cast::<AnyObject>(credits),
+                Retained::cast(NSString::from_str(version)),
+                Retained::cast(NSString::from_str("")),
+            ],
+        );
+        NSApplication::sharedApplication(mtm).orderFrontStandardAboutPanelWithOptions(&options);
+    }
+}
 
 impl MenuTarget {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
@@ -213,7 +277,11 @@ impl MenuBar {
 
         // App menu (macOS shows the app's name as its title).
         let app_menu = b.menu("md");
-        app_menu.addItem(&b.system("About md", sel!(orderFrontStandardAboutPanel:), "", NONE));
+        let about = b.raw_item("About md", sel!(showAbout:), "");
+        // SAFETY: the target outlives the item (both are kept by `MenuBar`),
+        // and it responds to `showAbout:`.
+        unsafe { about.setTarget(Some(&b.target as &AnyObject)) };
+        app_menu.addItem(&about);
         app_menu.addItem(&b.separator());
         app_menu.addItem(&b.item("Settings…", Command::Settings, ",", CMD));
         app_menu.addItem(&b.separator());
